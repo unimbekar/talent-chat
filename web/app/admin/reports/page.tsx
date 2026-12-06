@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Download } from "lucide-react";
 
+import { ComposeMail } from "@/components/compose-email";
 import { Bars, Columns, Funnel } from "@/components/report-charts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -246,22 +247,31 @@ export default function ReportsPage() {
             ) : (
               <ul className="divide-y divide-line">
                 {report.outcomes.rows.map((row, index) => (
-                  <li key={`${row.submission_id}-${index}`} className="flex flex-wrap items-baseline justify-between gap-2 py-2 text-sm">
-                    <span>
+                  <li key={`${row.submission_id}-${index}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">
+                    <span className="min-w-0 flex-1">
                       <Link href={`/admin/candidates/${row.candidate.id}`} className="font-medium underline-offset-2 hover:underline">
                         {row.candidate.full_name}
                       </Link>
                       <span className="text-ink/55"> · {row.to_label}</span>
                       <span className="text-ink/45"> from {row.from_label || "the start"}</span>
                     </span>
-                    <span className="flex items-center gap-3">
-                      <Link href={reviewHref(row.job.requisition_code, row.candidate.id)} className="font-medium text-pine hover:underline">
-                        Review
-                      </Link>
-                      <Link href={`/admin/jobs/${row.job.requisition_code}`} className="text-ink/60 hover:underline">
-                        {row.job.requisition_code}
-                      </Link>
-                    </span>
+                    <Link href={reviewHref(row.job.requisition_code, row.candidate.id)} className="font-medium text-pine hover:underline">
+                      Review
+                    </Link>
+                    <ComposeMail
+                      className="font-medium text-pine hover:underline"
+                      person={{
+                        id: row.candidate.id,
+                        full_name: row.candidate.full_name,
+                        email: row.candidate.email,
+                        mandatory_pct: null,
+                        meets_bar: false,
+                      }}
+                      job={{ requisition_code: row.job.requisition_code, title: row.job.title, location: null }}
+                    />
+                    <Link href={`/admin/jobs/${row.job.requisition_code}`} className="text-ink/60 hover:underline">
+                      {row.job.requisition_code}
+                    </Link>
                   </li>
                 ))}
               </ul>
@@ -434,22 +444,31 @@ function Submissions({
     <>
       <ul className="divide-y divide-line">
         {rows.map((row) => (
-          <li key={row.id} className="flex flex-wrap items-baseline justify-between gap-2 py-2 text-sm">
-            <span>
+          <li key={row.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">
+            <span className="min-w-0 flex-1">
               <Link href={`/admin/submissions/${row.id}`} className="font-medium underline-offset-2 hover:underline">
                 {row.candidate.full_name}
               </Link>
               <span className="text-ink/55"> · {row.stage_label}</span>
             </span>
-            <span className="flex items-center gap-3 text-ink/60">
-              <span>
-                {emphasizeSalary ? money(row.salary_usd) : row.job.requisition_code}
-                {emphasizeSalary ? ` · ${row.job.requisition_code}` : row.salary_usd != null ? ` · ${money(row.salary_usd)}` : ""}
-              </span>
-              <Link href={reviewHref(row.job.requisition_code, row.candidate.id)} className="font-medium text-pine hover:underline">
-                Review
-              </Link>
+            <span className="text-ink/60">
+              {emphasizeSalary ? money(row.salary_usd) : row.job.requisition_code}
+              {emphasizeSalary ? ` · ${row.job.requisition_code}` : row.salary_usd != null ? ` · ${money(row.salary_usd)}` : ""}
             </span>
+            <Link href={reviewHref(row.job.requisition_code, row.candidate.id)} className="font-medium text-pine hover:underline">
+              Review
+            </Link>
+            <ComposeMail
+              className="font-medium text-pine hover:underline"
+              person={{
+                id: row.candidate.id,
+                full_name: row.candidate.full_name,
+                email: row.candidate.email,
+                mandatory_pct: null,
+                meets_bar: false,
+              }}
+              job={{ requisition_code: row.job.requisition_code, title: row.job.title, location: row.job.location ?? null }}
+            />
           </li>
         ))}
       </ul>

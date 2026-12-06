@@ -1,12 +1,14 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import { copyText } from "@/components/candidate-mail";
+import { ComposeMail } from "@/components/compose-email";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { useCan } from "@/lib/desk";
 import { reviewHref } from "@/lib/pipeline";
 import { candidateJobUrl, copyRich, escapeHtml, postingEmail } from "@/lib/posting";
@@ -40,6 +42,30 @@ type Screen = {
   crawl: { last_ok: boolean | null; last_error: string | null; last_finished_at: string | null; last_rows: number | null };
   jobs: JobRow[];
 };
+
+type HighlightPerson = {
+  id: string;
+  full_name: string | null;
+  mandatory_pct: number;
+};
+
+type MatchRule = { top: number; minPct: number };
+
+function asCount(value: unknown, fallback: number): number {
+  const number = Number(value);
+  return Number.isFinite(number) ? number : fallback;
+}
+
+const SKILL_KEY = "talent-job-must-skills";
+
+function compactSkills(source: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [code, value] of Object.entries(source)) {
+    const skill = value.trim();
+    if (skill) out[code] = skill;
+  }
+  return out;
+}
 
 function fundingLabel(job: { funding: string | null }): string {
   return job.funding === "proposed" ? "Proposed" : "Funded";
@@ -80,6 +106,7 @@ export default function JobsPage() {
   const router = useRouter();
   const canEdit = useCan("edit_jobs");
   const canDelete = useCan("delete");
+  const canSettings = useCan("settings");
   const [screen, setScreen] = useState<Screen | null>(null);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -92,6 +119,20 @@ export default function JobsPage() {
   const [listOpen, setListOpen] = useState(false);
   const [listCopied, setListCopied] = useState(false);
   const [copiedCode, setCopiedCode] = useState("");
+  const [highlights, setHighlights] = useState<Record<string, HighlightPerson[]>>({});
+  const [eligible, setEligible] = useState<Record<string, number>>({});
+  const [matchRule, setMatchRule] = useState<MatchRule>({ top: 3, minPct: 75 });
+  const [appliedRule, setAppliedRule] = useState<MatchRule | null>(null);
+  const [skills, setSkills] = useState<Record<string, string>>({});
+  const [rankedSkills, setRankedSkills] = useState<Record<string, string>>({});
+  const [ranking, setRanking] = useState(false);
+  const [rankReady, setRankReady] = useState(false);
+  const [rankError, setRankError] = useState("");
+  const skillsRef = useRef(skills);
+  const rankGeneration = useRef(0);
+  const appliedRef = useRef<MatchRule | null>(null);
+  skillsRef.current = skills;
+  appliedRef.current = appliedRule;
 
   async function copyDescription(job: JobRow) {
     const email = postingEmail({
@@ -118,8 +159,98 @@ export default function JobsPage() {
     setScreen(await response.json());
   }
 
+  async function savedRule(): Promise<MatchRule | null> {
+    const response = await fetch("/api/admin/settings", { cache: "no-store" });
+    if (!response.ok) return null;
+    const data = await response.json().catch(() => null);
+    if (!data) return null;
+    return { top: asCount(data.job_match_top, 3), minPct: asCount(data.job_match_min_pct, 75) };
+  }
+
+  async function rankWith(next: Record<string, string>) {
+    const payload = compactSkills(next);
+    const generation = ++rankGeneration.current;
+    setRanking(true);
+    setRankError("");
+    const fresh = await savedRule().catch(() => null);
+    if (generation !== rankGeneration.current) return;
+    if (fresh) {
+      setMatchRule(fresh);
+      const current = appliedRef.current;
+      if (current && (current.top !== fresh.top || current.minPct !== fresh.minPct)) {
+        setHighlights({});
+        setEligible({});
+        setRankReady(false);
+      }
+    }
+    try {
+      const response = await fetch("/api/admin/jobs/highlights", {
+        method: "POST",
+        cache: "no-store",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ skills: payload }),
+      });
+      if (generation !== rankGeneration.current) return;
+      if (response.status === 401) {
+        router.push("/admin/login");
+        return;
+      }
+      const data = await response.json().catch(() => ({}));
+      if (generation !== rankGeneration.current) return;
+      if (!response.ok) {
+        setRankError(typeof data.detail === "string" ? data.detail : "The jobs were not re-ranked.");
+        return;
+      }
+      const map: Record<string, HighlightPerson[]> = {};
+      const totals: Record<string, number> = {};
+      for (const row of data.jobs || []) {
+        map[row.requisition_code] = row.matches || [];
+        totals[row.requisition_code] = asCount(row.eligible, (row.matches || []).length);
+      }
+      const rule = { top: asCount(data.top, fresh?.top ?? 3), minPct: asCount(data.min_pct, fresh?.minPct ?? 75) };
+      setHighlights(map);
+      setEligible(totals);
+      setMatchRule(rule);
+      setAppliedRule(rule);
+      setRankedSkills(payload);
+      sessionStorage.setItem(SKILL_KEY, JSON.stringify(next));
+      setRankReady(true);
+    } catch {
+      if (generation === rankGeneration.current) setRankError("The jobs were not re-ranked.");
+    } finally {
+      if (generation === rankGeneration.current) setRanking(false);
+    }
+  }
+
   useEffect(() => {
     load();
+    let saved: Record<string, string> = {};
+    const raw = sessionStorage.getItem(SKILL_KEY);
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw) as Record<string, string>;
+        if (parsed && typeof parsed === "object") saved = parsed;
+      } catch {
+        sessionStorage.removeItem(SKILL_KEY);
+      }
+    }
+    setSkills(saved);
+    void rankWith(saved);
+
+    async function onReturn() {
+      if (document.visibilityState !== "visible") return;
+      const rule = await savedRule().catch(() => null);
+      if (!rule) return;
+      setMatchRule(rule);
+      const current = appliedRef.current;
+      if (!current || current.top !== rule.top || current.minPct !== rule.minPct) void rankWith(skillsRef.current);
+    }
+    document.addEventListener("visibilitychange", onReturn);
+    window.addEventListener("focus", onReturn);
+    return () => {
+      document.removeEventListener("visibilitychange", onReturn);
+      window.removeEventListener("focus", onReturn);
+    };
   }, []);
 
   async function recrawl() {
@@ -272,6 +403,7 @@ export default function JobsPage() {
       const haystack = `${job.requisition_code} ${job.external_req || ""} ${fundingLabel(job)} ${job.title || ""} ${job.location || ""}`.toLowerCase();
       return haystack.includes(query.trim().toLowerCase());
     });
+  const skillsDirty = JSON.stringify(compactSkills(skills)) !== JSON.stringify(rankedSkills);
 
   function closeControl(job: JobRow) {
     if (!canEdit) return null;
@@ -310,6 +442,28 @@ export default function JobsPage() {
     );
   }
 
+  function deleteControl(code: string) {
+    if (!canDelete) return null;
+    if (confirmDelete === code) {
+      return (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span>Delete {code}? Its submissions go with it. If the careers page still lists it, the next recrawl brings it back.</span>
+          <Button type="button" size="sm" variant="danger" disabled={closeBusy} onClick={() => deleteJob(code)}>
+            Delete permanently
+          </Button>
+          <Button type="button" size="sm" variant="outline" disabled={closeBusy} onClick={() => setConfirmDelete(null)}>
+            Cancel
+          </Button>
+        </div>
+      );
+    }
+    return (
+      <Button type="button" size="sm" variant="danger" disabled={closeBusy} onClick={() => setConfirmDelete(code)}>
+        Delete
+      </Button>
+    );
+  }
+
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -325,6 +479,11 @@ export default function JobsPage() {
           >
             {listOpen ? "Hide job list" : "Job list for email"}
           </Button>
+          {canEdit && (
+            <Button asChild variant="outline">
+              <Link href="/admin/jobs/new">Post a job</Link>
+            </Button>
+          )}
           {canEdit && (
             <Button type="button" onClick={recrawl} disabled={busy}>
               {busy ? "Recrawling…" : "Recrawl now"}
@@ -376,30 +535,68 @@ export default function JobsPage() {
       )}
       {error && <p className="text-sm text-red-700">{error}</p>}
       {message && <p className="text-sm">{message}</p>}
-      <input
-        value={query}
-        onChange={(event) => setQuery(event.target.value)}
-        placeholder="Filter by code, internal code, proposed, title, or city"
-        aria-label="Filter jobs"
-        className="field"
-      />
-      <ul className="flex flex-col gap-2 lg:hidden">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <input
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Filter by code, internal code, proposed, title, or city"
+          aria-label="Filter jobs"
+          className="field min-w-0 flex-1"
+        />
+        <Button type="button" variant={skillsDirty ? "default" : "outline"} disabled={ranking} onClick={() => void rankWith(skillsRef.current)}>
+          {ranking ? "Ranking…" : "Re-rank all jobs"}
+        </Button>
+      </div>
+      <p className="text-sm text-ink/70">
+        {ranking
+          ? `Ranking at ${matchRule.minPct}% or above.`
+          : rankReady
+            ? `Top ${appliedRule?.top ?? matchRule.top} at ${appliedRule?.minPct ?? matchRule.minPct}% or above.`
+            : "Looking through résumés for each open job."}
+        {canSettings && (
+          <>
+            {" "}
+            <Link href="/admin/settings" className="text-pine underline">
+              Change this in Settings
+            </Link>
+            .
+          </>
+        )}
+      </p>
+      {rankError && <p className="text-sm text-red-700">{rankError}</p>}
+      <ul className="flex flex-col gap-3">
         {openJobs.map((job) => (
           <li key={job.requisition_code} className="panel p-4">
-            <Link href={`/admin/jobs/${job.requisition_code}`} className="block active:opacity-70">
-              <span className="flex items-center gap-2">
-                <span className="font-mono text-sm text-pine">{job.requisition_code}</span>
-                {job.external_req && <span className="font-mono text-sm text-ink/70">{job.external_req}</span>}
-                <span className="text-xs text-ink/60">{fundingLabel(job)}</span>
-                {job.needs_review && <Badge>Needs review</Badge>}
-              </span>
-              <span className="mt-0.5 block font-serif text-lg leading-snug">{job.title}</span>
-              <span className="block text-xs text-ink/60">{job.location}</span>
-            </Link>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Link href={`/admin/jobs/${job.requisition_code}`} className="font-mono text-sm text-pine underline">
+                    {job.requisition_code}
+                  </Link>
+                  {job.external_req && <span className="font-mono text-sm text-ink/70">{job.external_req}</span>}
+                  <span className="text-xs text-ink/60">{fundingLabel(job)}</span>
+                  {job.needs_review && <Badge>Needs review</Badge>}
+                </div>
+                <Link href={`/admin/jobs/${job.requisition_code}#details`} className="mt-0.5 block font-serif text-lg leading-snug hover:underline">
+                  {job.title || "Untitled job"}
+                </Link>
+                <p className="text-xs text-ink/60">{job.location}</p>
+              </div>
+              <div className="flex flex-wrap items-start justify-end gap-2">
+                {closeControl(job)}
+                {confirmDelete !== job.requisition_code && deleteControl(job.requisition_code)}
+              </div>
+            </div>
+            {confirmDelete === job.requisition_code && <div className="mt-3">{deleteControl(job.requisition_code)}</div>}
             <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
               <Link href={`/admin/jobs/${job.requisition_code}#details`} className="font-medium text-pine underline">
                 Details
               </Link>
+              {canEdit && (
+                <Link href={`/admin/jobs/${job.requisition_code}#details`} className="font-medium text-pine underline">
+                  Edit
+                </Link>
+              )}
               <button
                 type="button"
                 className="inline-flex items-center gap-1 text-pine underline"
@@ -423,84 +620,79 @@ export default function JobsPage() {
                   Posting
                 </a>
               )}
-              <span className={closing === job.requisition_code ? "w-full" : "ml-auto"}>{closeControl(job)}</span>
+            </div>
+            <div className={`mt-3 border-t border-line pt-3 ${ranking && rankReady ? "opacity-70" : ""}`}>
+              <p className="text-xs font-medium uppercase tracking-wide text-ink/50">
+                {ranking ? `Ranking · ${matchRule.minPct}% or above` : `Top matches · ${(appliedRule ?? matchRule).minPct}% or above`}
+              </p>
+              {!rankReady ? (
+                <p className="mt-1 text-sm text-ink/60">Looking through résumés…</p>
+              ) : (highlights[job.requisition_code] || []).length === 0 ? (
+                <p className="mt-1 text-sm text-ink/60">
+                  {rankedSkills[job.requisition_code]
+                    ? `No one at ${(appliedRule ?? matchRule).minPct}% or above who has ${rankedSkills[job.requisition_code]}.`
+                    : `No one at ${(appliedRule ?? matchRule).minPct}% or above.`}
+                </p>
+              ) : (
+                <ul className="mt-2 flex flex-wrap items-center gap-2">
+                  {(highlights[job.requisition_code] || []).map((person) => (
+                    <li key={person.id} className="contents">
+                      <Link
+                        href={reviewHref(job.requisition_code, person.id)}
+                        className="inline-flex max-w-full items-center gap-2 rounded-full border border-line bg-desk px-3 py-1 text-sm hover:border-pine"
+                      >
+                        <span className="truncate">{person.full_name || "Unnamed résumé"}</span>
+                        <span className="font-medium text-pine">{Math.round(person.mandatory_pct * 100)}%</span>
+                      </Link>
+                      <ComposeMail
+                        className="text-sm text-pine hover:underline"
+                        person={{
+                          id: person.id,
+                          full_name: person.full_name,
+                          mandatory_pct: person.mandatory_pct,
+                          meets_bar: false,
+                        }}
+                        job={{ requisition_code: job.requisition_code, title: job.title, location: job.location }}
+                        paragraphs={job.posting_paragraphs}
+                      />
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {rankReady && (eligible[job.requisition_code] || 0) > (highlights[job.requisition_code] || []).length && (
+                <p className="mt-1 text-xs text-ink/60">
+                  {(highlights[job.requisition_code] || []).length} of {eligible[job.requisition_code]} at {(appliedRule ?? matchRule).minPct}% or above.
+                  {canSettings ? " Raise Top matches in Settings to see more." : ""}
+                </p>
+              )}
+              <label className="mt-3 flex items-center gap-2 text-sm">
+                <span className="shrink-0 text-ink/70">Must have</span>
+                <Input
+                  aria-label={`Must-have skill for ${job.requisition_code}`}
+                  value={skills[job.requisition_code] || ""}
+                  placeholder="One skill, such as Java"
+                  className="h-9 max-w-xs"
+                  maxLength={80}
+                  onChange={(event) => setSkills((current) => ({ ...current, [job.requisition_code]: event.target.value }))}
+                  onKeyDown={(event) => {
+                    if (event.key !== "Enter") return;
+                    event.preventDefault();
+                    void rankWith({ ...skillsRef.current, [job.requisition_code]: event.currentTarget.value });
+                  }}
+                />
+              </label>
             </div>
           </li>
         ))}
       </ul>
-      <div className="hidden overflow-x-auto rounded-lg border border-line bg-card lg:block">
-        <table className="w-full min-w-[640px] text-left text-sm">
-          <thead className="border-b border-line text-xs uppercase tracking-wide text-ink/60">
-            <tr>
-              <th className="px-3 py-2">Code</th>
-              <th className="px-3 py-2">Internal code</th>
-              <th className="px-3 py-2">Proposed / funded</th>
-              <th className="px-3 py-2">Title</th>
-              <th className="px-3 py-2">Details</th>
-              <th className="px-3 py-2">City</th>
-              <th className="px-3 py-2">Status</th>
-              <th className="px-3 py-2">Submitted</th>
-              <th className="px-3 py-2">Posting</th>
-              <th className="px-3 py-2">Review</th>
-              {canEdit && <th className="px-3 py-2">Close</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {openJobs.map((job) => (
-              <tr key={job.requisition_code} className="border-b border-line last:border-0">
-                <td className="px-3 py-2 font-mono">
-                  <Link href={`/admin/jobs/${job.requisition_code}`} className="text-pine underline">
-                    {job.requisition_code}
-                  </Link>
-                </td>
-                <td className="px-3 py-2 font-mono whitespace-nowrap">{job.external_req || "—"}</td>
-                <td className="px-3 py-2 whitespace-nowrap">{fundingLabel(job)}</td>
-                <td className="px-3 py-2">
-                  <Link href={`/admin/jobs/${job.requisition_code}#details`} className="font-medium text-pine underline">
-                    {job.title || "Untitled job"}
-                  </Link>
-                </td>
-                <td className="px-3 py-2">
-                  <span className="inline-flex items-center gap-2 whitespace-nowrap">
-                    <Link href={`/admin/jobs/${job.requisition_code}#details`} className="text-pine underline">
-                      Details
-                    </Link>
-                    <button
-                      type="button"
-                      className="text-pine"
-                      aria-label={`Copy the ${job.requisition_code} description for email`}
-                      onClick={() => void copyDescription(job)}
-                    >
-                      {copiedCode === job.requisition_code ? <Check className="h-4 w-4" aria-hidden /> : <Copy className="h-4 w-4" aria-hidden />}
-                    </button>
-                  </span>
-                </td>
-                <td className="px-3 py-2">{job.location}</td>
-                <td className="px-3 py-2">{job.status}</td>
-                <td className="px-3 py-2">
-                  <Link href={`/admin/jobs/${job.requisition_code}#submissions`} className="text-pine underline">
-                    {job.submission_count || 0}
-                  </Link>
-                  <Link href={reviewHref(job.requisition_code)} className="ml-3 whitespace-nowrap text-pine underline">
-                    Review candidates
-                  </Link>
-                </td>
-                <td className="px-3 py-2">
-                  {job.source_url ? (
-                    <a href={job.source_url} target="_blank" rel="noopener noreferrer" className="whitespace-nowrap text-pine underline">
-                      View on janus-soft.com
-                    </a>
-                  ) : (
-                    <span className="text-ink/50">Not linked</span>
-                  )}
-                </td>
-                <td className="px-3 py-2">{job.needs_review ? <Badge>Needs review</Badge> : ""}</td>
-                {canEdit && <td className="px-3 py-2">{closeControl(job)}</td>}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      {skillsDirty && (
+        <div className="fixed inset-x-3 bottom-20 z-30 flex items-center justify-between gap-3 rounded-xl border border-line bg-card px-3 py-2 shadow-lg lg:bottom-4">
+          <p className="text-sm">Must-have skills changed.</p>
+          <Button type="button" disabled={ranking} onClick={() => void rankWith(skillsRef.current)}>
+            {ranking ? "Ranking…" : "Re-rank all jobs"}
+          </Button>
+        </div>
+      )}
       {(screen?.jobs || []).some((job) => job.status === "closed" && !job.archived_at) && (
         <section className="text-sm text-ink/70">
           <h2 className="font-medium text-ink">Closed jobs</h2>
@@ -533,23 +725,12 @@ export default function JobsPage() {
                           <Button type="button" variant="outline" disabled={closeBusy} onClick={() => archiveJob(job.requisition_code)}>
                             Archive
                           </Button>
+                          <Button asChild variant="outline" size="sm">
+                            <Link href={`/admin/jobs/${job.requisition_code}#details`}>Edit</Link>
+                          </Button>
                         </>
                       )}
-                      {canDelete && confirmDelete === job.requisition_code ? (
-                        <>
-                          <span className="text-ink">Delete {job.requisition_code}? Its submissions go with it. If the careers page still lists it, the next recrawl brings it back.</span>
-                          <Button type="button" variant="danger" disabled={closeBusy} onClick={() => deleteJob(job.requisition_code)}>
-                            Delete permanently
-                          </Button>
-                          <Button type="button" variant="outline" disabled={closeBusy} onClick={() => setConfirmDelete(null)}>
-                            Cancel
-                          </Button>
-                        </>
-                      ) : canDelete ? (
-                        <Button type="button" variant="danger" disabled={closeBusy} onClick={() => setConfirmDelete(job.requisition_code)}>
-                          Delete
-                        </Button>
-                      ) : null}
+                      {deleteControl(job.requisition_code)}
                     </div>
                   )}
                 </li>
@@ -576,14 +757,22 @@ export default function JobsPage() {
                   {" · "}
                   {job.location} · {fundingLabel(job)} · archived
                   <p className="text-ink">{job.close_note || "No note was saved."}</p>
-                  {canEdit && (
+                  {(canEdit || canDelete) && (
                     <div className="mt-1 flex flex-wrap items-center gap-2">
-                      <Button type="button" variant="outline" disabled={closeBusy} onClick={() => unarchiveJob(job.requisition_code)}>
-                        Return to closed
-                      </Button>
-                      <Button type="button" variant="outline" disabled={closeBusy} onClick={() => reopenJob(job.requisition_code)}>
-                        Reopen
-                      </Button>
+                      {canEdit && (
+                        <>
+                          <Button type="button" variant="outline" disabled={closeBusy} onClick={() => unarchiveJob(job.requisition_code)}>
+                            Return to closed
+                          </Button>
+                          <Button type="button" variant="outline" disabled={closeBusy} onClick={() => reopenJob(job.requisition_code)}>
+                            Reopen
+                          </Button>
+                          <Button asChild variant="outline" size="sm">
+                            <Link href={`/admin/jobs/${job.requisition_code}#details`}>Edit</Link>
+                          </Button>
+                        </>
+                      )}
+                      {deleteControl(job.requisition_code)}
                     </div>
                   )}
                 </li>

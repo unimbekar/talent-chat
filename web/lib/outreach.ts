@@ -32,57 +32,51 @@ function skillSentence(lines: string[]): string {
   return `${phrases.slice(0, -1).join(", ")} and ${phrases[phrases.length - 1]}`;
 }
 
+const OFFER = "Competitive HIGH Salaries + 10% 401(k) Match + Unlimited PTO";
+
 export function outreachSubject(job: OutreachJob): string {
-  const title = job.title || "an open role";
+  const title = (job.title || "Open role").trim();
   const place = (job.location || "").trim();
-  return place ? `${title} in ${place} — Janus Soft` : `${title} — Janus Soft`;
+  const head = place ? `${title} - ${place}` : title;
+  return `${head} - FSP - ${OFFER}`;
 }
 
 export function outreachBody(person: OutreachPerson, job: OutreachJob): string {
   const name = firstName(person.full_name);
   const title = job.title || "this role";
   const place = (job.location || "").trim();
-  const where = place ? ` in ${place}` : "";
-  const percent = person.mandatory_pct == null ? null : Math.round(person.mandatory_pct * 100);
-  const fit = person.meets_bar || (percent != null && percent >= 90) ? "strong" : "solid";
   const skills = skillSentence(person.matched_lines || []);
-  const coverage =
-    percent == null
-      ? `Your experience is a ${fit} fit for this position.`
-      : skills
-        ? `Your résumé covers ${percent}% of the mandatory requirements, including ${skills}.`
-        : `Your résumé covers ${percent}% of the mandatory requirements for this position.`;
-  const based = place ? `The role is based in ${place}. ` : "";
+  const fit = skills
+    ? `Your background in ${skills} is a very good fit for our ${title} role`
+    : `Your background is a very good fit for our ${title} role`;
+  const where = place ? ` in ${place}` : "";
   const apply = candidateJobUrl(job.requisition_code);
 
   return [
     name ? `Hello ${name},` : "Hello,",
     "",
-    `I am writing from Janus Soft about our ${title} opening${where} (${job.requisition_code}).`,
+    `${fit}${where} (${job.requisition_code}). This position requires an active TS/SCI clearance with a Full Scope Polygraph (FSP).`,
     "",
-    `${coverage} That experience is the kind of work this team is looking for, and I wanted you to see the role.`,
+    "We can match your current salary and offer better salaries than what you get now. Spot bonuses and performance bonuses sit on top of that pay.",
     "",
-    `${based}This position requires an active TS/SCI clearance with a Full Scope Polygraph (FSP).`,
-    "",
-    "Janus Soft offers some of the strongest pay and benefits in our field:",
-    "",
-    "💰 Competitive high salaries",
-    "📈 10% Company 401(k) Match",
+    "💰 Competitive HIGH Salaries",
+    "🎯 Spot bonuses and performance bonuses",
+    "📈 10% 401(k) Match",
     "🌴 Unlimited PTO",
     "🏥 100% Employer-Paid Employee Medical Insurance",
+    "🤝 Referral bonus of up to $10,000",
     "",
-    "You can read the posting and apply here:",
-    apply,
+    "If this is a step up from where you are, reply to this note. I can walk you through the role, the pay, and the bonus.",
     "",
-    "I would welcome a conversation about the position and how your skills fit it.",
+    `Apply: ${apply}`,
     "",
     "Kind regards,",
     "Janus Soft Recruiting",
   ].join("\n");
 }
 
-export function outreachHtml(subject: string, body: string): string {
-  const blocks = body
+export function outreachHtml(body: string): string {
+  return body
     .split(/\n{2,}/)
     .map((part) => part.trim())
     .filter(Boolean)
@@ -92,6 +86,6 @@ export function outreachHtml(subject: string, body: string): string {
         (url) => `<a href="${url}">${url}</a>`,
       );
       return `<p>${linked.replace(/\n/g, "<br>")}</p>`;
-    });
-  return `<p><strong>${escapeHtml(subject)}</strong></p>${blocks.join("")}`;
+    })
+    .join("");
 }

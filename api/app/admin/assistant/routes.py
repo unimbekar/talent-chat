@@ -15,7 +15,6 @@ from app.admin.assistant.engine import run_turn
 from app.admin.access import require_desk
 from app.admin.routes import _person_name
 from app.config import get_settings
-from app.core.llm import build_llm_client
 from app.db import admin_session
 from app.models import Candidate, Job, Submission
 
@@ -48,17 +47,11 @@ def _assistant_model() -> tuple[str, str]:
 
 
 def assistant_llm(request: Request):
-    """The client built at startup, including a model saved in desk settings."""
+    """The one running chat model, unless a different backend was configured for the assistant."""
     client = getattr(request.app.state, "assistant_llm", None)
     if client is not None:
         return client
-    settings = get_settings()
-    if not (settings.assistant_backend.strip() or settings.assistant_model.strip()):
-        return request.app.state.llm
-    backend, model = _assistant_model()
-    client = build_llm_client(backend, settings.llm_base_url, model, settings.llm_api_key, settings.aws_region)
-    request.app.state.assistant_llm = client
-    return client
+    return request.app.state.llm
 
 
 def _sse(event: dict) -> str:
@@ -81,7 +74,7 @@ def assistant(body: AssistantIn, request: Request, session: Session = Depends(re
     llm = assistant_llm(request)
     embedder = getattr(request.app.state, "embedder", None)
     settings = get_settings()
-    _backend, model = _assistant_model()
+    model = getattr(llm, "model", None) or _assistant_model()[1]
     messages = [message.model_dump() for message in body.messages]
 
     def stream():

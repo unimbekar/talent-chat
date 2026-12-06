@@ -9,7 +9,7 @@ import { IngestProgress, IngestProgressView } from "@/components/ingest-progress
 import { useCan } from "@/lib/desk";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { resumeFileUrl, reviewHref } from "@/lib/pipeline";
+import { errorMessage, resumeFileUrl, reviewHref } from "@/lib/pipeline";
 
 type CandidateRow = {
   id: string;
@@ -47,6 +47,7 @@ const PAGE_SIZE = 25;
 export default function CandidatesPage() {
   const router = useRouter();
   const canIngest = useCan("bulk_ingest");
+  const canDelete = useCan("delete");
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("");
   const [copied, setCopied] = useState("");
@@ -60,6 +61,10 @@ export default function CandidatesPage() {
   const [error, setError] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [copyNote, setCopyNote] = useState("");
+  const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [confirmBulk, setConfirmBulk] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     const handle = window.setTimeout(() => {
@@ -79,11 +84,14 @@ export default function CandidatesPage() {
           return;
         }
         setError("");
-        setScreen(await response.json());
+        const data = (await response.json()) as Page;
+        setScreen(data);
+        const pagesNow = Math.max(1, Math.ceil((data.total || 0) / PAGE_SIZE));
+        if (page > pagesNow) setPage(pagesNow);
       });
     }, 200);
     return () => window.clearTimeout(handle);
-  }, [query, category, page, router, progress?.done, progress?.finished]);
+  }, [query, category, page, router, progress?.done, progress?.finished, reloadKey]);
 
   useEffect(() => {
     setSelected(new Set());
@@ -112,6 +120,61 @@ export default function CandidatesPage() {
     }, 500);
     return () => window.clearInterval(handle);
   }, [progress?.running]);
+
+  async function removeCandidate(id: string) {
+    const response = await fetch(`/api/admin/resumes/${id}`, { method: "DELETE" });
+    if (response.status === 401) {
+      router.push("/admin/login");
+      return false;
+    }
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      setError(errorMessage(data, "The candidate was not deleted."));
+      return false;
+    }
+    return true;
+  }
+
+  async function removeOne(id: string) {
+    setDeleting(true);
+    setError("");
+    try {
+      if (!(await removeCandidate(id))) return;
+      setConfirmId(null);
+      setSelected((current) => {
+        const next = new Set(current);
+        next.delete(id);
+        return next;
+      });
+      setReloadKey((value) => value + 1);
+    } catch {
+      setError("The candidate was not deleted.");
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  async function removeSelected() {
+    const ids = [...selected];
+    setDeleting(true);
+    setError("");
+    try {
+      for (const id of ids) {
+        if (!(await removeCandidate(id))) break;
+        setSelected((current) => {
+          const next = new Set(current);
+          next.delete(id);
+          return next;
+        });
+      }
+    } catch {
+      setError("A candidate was not deleted.");
+    } finally {
+      setDeleting(false);
+      setConfirmBulk(false);
+      setReloadKey((value) => value + 1);
+    }
+  }
 
   async function copyAllEmails() {
     setEmailBusy(true);
@@ -190,9 +253,14 @@ export default function CandidatesPage() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="page-title">Candidates</h1>
-          <p className="page-lead">Latest résumé on file for each person. Confirm a profile from Match when you want job scores.</p>
+          <p className="page-lead">Latest résumé on file for each person. Add someone, edit the profile, or delete the record.</p>
         </div>
-        <p className="text-sm text-ink/60">{total === 0 ? "No one on file yet" : `${total} on file`}</p>
+        <div className="flex flex-wrap items-center gap-3">
+          <p className="text-sm text-ink/60">{total === 0 ? "No one on file yet" : `${total} on file`}</p>
+          <Button asChild>
+            <Link href="/admin/match">Add a candidate</Link>
+          </Button>
+        </div>
       </div>
 
       {canIngest && (
@@ -307,6 +375,31 @@ export default function CandidatesPage() {
             copied={copied === "selected"}
             note={copyNote}
           />
+          {canDelete && selected.size > 0 && !confirmBulk && (
+            <Button
+              type="button"
+              variant="danger"
+              onClick={() => {
+                setConfirmBulk(true);
+                setConfirmId(null);
+              }}
+            >
+              Delete {selected.size} selected
+            </Button>
+          )}
+          {canDelete && confirmBulk && (
+            <>
+              <span className="text-sm text-ink">
+                Delete {selected.size} selected {selected.size === 1 ? "candidate" : "candidates"}? Each résumé, the notes, and the job submissions go with them.
+              </span>
+              <Button type="button" variant="danger" disabled={deleting} onClick={() => void removeSelected()}>
+                {deleting ? "Deleting…" : "Delete permanently"}
+              </Button>
+              <Button type="button" variant="outline" disabled={deleting} onClick={() => setConfirmBulk(false)}>
+                Cancel
+              </Button>
+            </>
+          )}
         </div>
         {allEmails && (
           <label className="text-sm">
@@ -358,6 +451,9 @@ export default function CandidatesPage() {
                     <p className="text-xs text-ink/80">Location: {shown(candidate.location)}</p>
                     <p className="mt-1 flex gap-3 text-xs">
                       <Link href={`/admin/match?id=${candidate.id}`} className="text-pine hover:underline">
+                        Edit
+                      </Link>
+                      <Link href={`/admin/match?id=${candidate.id}`} className="text-pine hover:underline">
                         Rank against jobs
                       </Link>
                       <Link href={reviewHref(undefined, candidate.id)} className="text-pine hover:underline">
@@ -374,10 +470,38 @@ export default function CandidatesPage() {
                     )}
                     </div>
                   </div>
-                  <span className="shrink-0 rounded-full bg-desk px-2 py-1 text-xs text-ink/70">
-                    {candidate.status === "confirmed" ? "Ranked" : "Needs review"}
-                  </span>
+                  <div className="flex shrink-0 flex-col items-end gap-2">
+                    <span className="rounded-full bg-desk px-2 py-1 text-xs text-ink/70">
+                      {candidate.status === "confirmed" ? "Ranked" : "Needs review"}
+                    </span>
+                    {canDelete && confirmId !== candidate.id && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="danger"
+                        onClick={() => {
+                          setConfirmId(candidate.id);
+                          setConfirmBulk(false);
+                        }}
+                      >
+                        Delete
+                      </Button>
+                    )}
+                  </div>
                 </div>
+                {canDelete && confirmId === candidate.id && (
+                  <div className="flex flex-wrap items-center gap-2 text-sm">
+                    <span>
+                      Delete {candidate.full_name || candidate.original_filename || "this candidate"}? The résumé, notes, and job submissions go with this person.
+                    </span>
+                    <Button type="button" size="sm" variant="danger" disabled={deleting} onClick={() => void removeOne(candidate.id)}>
+                      {deleting ? "Deleting…" : "Delete permanently"}
+                    </Button>
+                    <Button type="button" size="sm" variant="outline" disabled={deleting} onClick={() => setConfirmId(null)}>
+                      Cancel
+                    </Button>
+                  </div>
+                )}
                 {candidate.email && (
                   <div className="flex flex-wrap items-center gap-2">
                     <Input readOnly value={candidate.email} aria-label={`Email for ${candidate.full_name || "candidate"}`} className="max-w-md" />

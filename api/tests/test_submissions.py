@@ -274,3 +274,20 @@ def test_original_resume_file_and_candidate_pipeline_filter(db, tmp_path):
         assert client.get(f"/admin/pipeline?scope=all&candidate_id={sam.id}").json()["submissions"] == []
     finally:
         client.__exit__(None, None, None)
+
+
+def test_admin_delete_removes_the_candidate_and_their_submissions(db):
+    job, alex, _sam = _seed(db)
+    client = _client()
+    try:
+        _login(client)
+        created = client.post("/admin/submissions", json={"candidate_id": str(alex.id), "requisition_code": job.requisition_code})
+        assert created.status_code == 200
+        removed = client.delete(f"/admin/resumes/{alex.id}")
+        assert removed.status_code == 200
+        assert client.get(f"/admin/resumes/{alex.id}").status_code == 404
+        assert client.get(f"/admin/submissions/{created.json()['id']}").status_code == 404
+        ids = {row["id"] for row in client.get("/admin/resumes").json()["candidates"]}
+        assert str(alex.id) not in ids
+    finally:
+        client.__exit__(None, None, None)

@@ -3,6 +3,7 @@
 import { FormEvent, useState } from "react";
 import Link from "next/link";
 
+import { ComposeMail } from "@/components/compose-email";
 import { resumeUpdateHref, reviewHref } from "@/lib/pipeline";
 
 export function CandidateActions({ id, job }: { id: string; job?: string }) {
@@ -56,6 +57,13 @@ export function CandidateActions({ id, job }: { id: string; job?: string }) {
           Update résumé
         </Link>
       ) : null}
+      {(job || (phase === "sent" && code.trim())) && (
+        <ComposeMail
+          className="font-medium text-pine hover:underline"
+          person={{ id, full_name: null, mandatory_pct: null, meets_bar: false }}
+          job={{ requisition_code: (job || code).trim(), title: null, location: null }}
+        />
+      )}
       {phase === "sent" && submissionId ? (
         <Link href={`/admin/submissions/${submissionId}`} className="font-medium text-pine hover:underline">
           Open submission

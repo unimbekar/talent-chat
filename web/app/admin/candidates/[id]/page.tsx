@@ -7,6 +7,7 @@ import { Download, Mail, MessageSquare, Phone } from "lucide-react";
 
 import { BackButton } from "@/components/back-button";
 import { CommentThread } from "@/components/comment-thread";
+import { ComposeMail } from "@/components/compose-email";
 import { useCan } from "@/lib/desk";
 import { SubmissionForm } from "@/components/submission-form";
 import { StageBadge } from "@/components/stage-badge";
@@ -37,6 +38,8 @@ export default function CandidateProfilePage() {
   const [comments, setComments] = useState<Note[]>([]);
   const [composer, setComposer] = useState(false);
   const [error, setError] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const load = useCallback(() => {
     fetch(`/api/admin/resumes/${id}`).then(async (response) => {
@@ -79,6 +82,30 @@ export default function CandidateProfilePage() {
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(errorMessage(data, "The comment was not saved."));
     load();
+  }
+
+  async function remove() {
+    setDeleting(true);
+    setError("");
+    try {
+      const response = await fetch(`/api/admin/resumes/${id}`, { method: "DELETE" });
+      if (response.status === 401) {
+        router.push("/admin/login");
+        return;
+      }
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        setError(errorMessage(data, "The candidate was not deleted."));
+        setConfirmDelete(false);
+        return;
+      }
+      router.push("/admin/candidates");
+    } catch {
+      setError("The candidate was not deleted.");
+      setConfirmDelete(false);
+    } finally {
+      setDeleting(false);
+    }
   }
 
   if (error && !profile) return <p className="text-sm text-red-700">{error}</p>;
@@ -129,6 +156,9 @@ export default function CandidateProfilePage() {
             </Button>
           )}
           <Button asChild variant="outline">
+            <Link href={`/admin/match?id=${profile.id}`}>Edit</Link>
+          </Button>
+          <Button asChild variant="outline">
             <Link href={`/admin/match?id=${profile.id}`}>Rank against jobs</Link>
           </Button>
           <Button asChild>
@@ -137,8 +167,25 @@ export default function CandidateProfilePage() {
           <Button type="button" onClick={() => setComposer((value) => !value)}>
             Submit to a job
           </Button>
+          {canDelete && !confirmDelete && (
+            <Button type="button" variant="danger" onClick={() => setConfirmDelete(true)}>
+              Delete
+            </Button>
+          )}
         </div>
       </div>
+      {error && <p className="text-sm text-red-700">{error}</p>}
+      {canDelete && confirmDelete && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm">
+          <span>Delete {personName(profile)}? The résumé, notes, and job submissions go with this person.</span>
+          <Button type="button" size="sm" variant="danger" disabled={deleting} onClick={() => void remove()}>
+            {deleting ? "Deleting…" : "Delete permanently"}
+          </Button>
+          <Button type="button" size="sm" variant="outline" disabled={deleting} onClick={() => setConfirmDelete(false)}>
+            Cancel
+          </Button>
+        </div>
+      )}
 
       {profile.summary && (
         <section className="panel p-4">
@@ -167,8 +214,8 @@ export default function CandidateProfilePage() {
         <ul className="mt-4 flex flex-col gap-2">
           {submissions.map((row) => (
             <li key={row.id}>
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line px-3 py-3 transition hover:border-pine/40 hover:bg-desk/50">
-                <Link href={`/admin/submissions/${row.id}`} className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-3 rounded-xl border border-line px-3 py-3 transition hover:border-pine/40 hover:bg-desk/50">
+                <Link href={`/admin/submissions/${row.id}`} className="min-w-0 flex-1 basis-48">
                   <span className="block text-sm font-medium hover:text-pine">
                     <span className="font-mono text-pine">{row.job.requisition_code}</span> {row.job.title || "Untitled job"}
                   </span>
@@ -176,13 +223,22 @@ export default function CandidateProfilePage() {
                     {row.job.location || "No city"} · {row.job.status} · updated {when(row.updated_at)}
                   </span>
                 </Link>
-                <span className="flex flex-wrap items-center gap-3">
-                  <span className="text-sm text-ink/70">{money(row.salary_usd)}</span>
-                  <StageBadge stage={row.stage} label={row.stage_label} />
-                  <Button asChild size="sm">
-                    <Link href={reviewHref(row.job.requisition_code, profile.id)}>Review</Link>
-                  </Button>
-                </span>
+                <span className="text-sm text-ink/70">{money(row.salary_usd)}</span>
+                <StageBadge stage={row.stage} label={row.stage_label} />
+                <Button asChild size="sm">
+                  <Link href={reviewHref(row.job.requisition_code, profile.id)}>Review</Link>
+                </Button>
+                <ComposeMail
+                  className="text-sm font-medium text-pine hover:underline"
+                  person={{
+                    id: profile.id,
+                    full_name: profile.full_name,
+                    email: profile.email,
+                    mandatory_pct: null,
+                    meets_bar: false,
+                  }}
+                  job={row.job}
+                />
               </div>
             </li>
           ))}

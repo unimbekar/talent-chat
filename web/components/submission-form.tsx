@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
 
+import { ComposeMail } from "@/components/compose-email";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -226,10 +227,15 @@ export function SubmissionForm({ jobCode, candidateId, candidateName, onCreated 
       {sent && (
         <div className="rounded-xl border border-pine/30 bg-pine/10 px-3 py-3 text-sm">
           <p>{sent.name} is submitted for {sent.job}.</p>
-          <div className="mt-2 flex flex-wrap gap-3">
+          <div className="mt-2 flex flex-wrap items-center gap-3">
             <Link href={reviewHref(sent.job, sent.candidate)} className="font-medium text-pine hover:underline">
               Review this match
             </Link>
+            <ComposeMail
+              className="font-medium text-pine hover:underline"
+              person={{ id: sent.candidate, full_name: sent.name, mandatory_pct: null, meets_bar: false }}
+              job={{ requisition_code: sent.job, title: null, location: null }}
+            />
             {sent.id && (
               <Link href={`/admin/submissions/${sent.id}`} className="text-pine hover:underline">
                 Open the submission
@@ -254,6 +260,17 @@ export function SubmissionForm({ jobCode, candidateId, candidateName, onCreated 
             <Link href={reviewHref(existing.job, existing.candidate)} className="text-sm text-pine underline">
               Review
             </Link>
+            <ComposeMail
+              className="text-sm text-pine underline"
+              person={{
+                id: existing.candidate,
+                full_name: picked ? personName(picked) : candidateName || null,
+                email: picked?.email,
+                mandatory_pct: null,
+                meets_bar: false,
+              }}
+              job={{ requisition_code: existing.job, title: null, location: null }}
+            />
           </>
         )}
       </div>

@@ -12,12 +12,18 @@ from datetime import datetime, timezone
 
 from sqlalchemy.orm import Session
 
+from app.core.engines import QWEN38_TAG, QWEN4_TAG, engine_for
 from app.models import Setting
 
 THEME_KEY = "theme"
 MODELS_KEY = "local_models"
 CHAT_KEY = "llm_model"
 ASSISTANT_KEY = "assistant_model"
+JOB_MATCH_TOP_KEY = "job_match_top"
+JOB_MATCH_MIN_KEY = "job_match_min_pct"
+
+JOB_MATCH_TOP_DEFAULT = 3
+JOB_MATCH_MIN_DEFAULT = 75
 
 THEMES = ("dark", "light")
 TAG = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}$")
@@ -45,6 +51,27 @@ def write_setting(session: Session, key: str, value: str, public: bool) -> None:
 def read_theme(session: Session) -> str:
     value = _value(session, THEME_KEY)
     return value if value in THEMES else "dark"
+
+
+def _bounded_int(session: Session, key: str, default: int, low: int, high: int) -> int:
+    raw = _value(session, key)
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        return default
+    if value < low or value > high:
+        return default
+    return value
+
+
+def read_job_match_top(session: Session) -> int:
+    return _bounded_int(session, JOB_MATCH_TOP_KEY, JOB_MATCH_TOP_DEFAULT, 1, 10)
+
+
+def read_job_match_min_pct(session: Session) -> int:
+    return _bounded_int(session, JOB_MATCH_MIN_KEY, JOB_MATCH_MIN_DEFAULT, 50, 100)
 
 
 def valid_tag(tag: str) -> bool:
@@ -90,10 +117,59 @@ def save_catalog(session: Session, rows: list[dict]) -> None:
     write_setting(session, MODELS_KEY, json.dumps(rows), public=False)
 
 
+def builtin_models() -> list[dict]:
+    return [
+        {
+            "tag": "qwen3.6:latest",
+            "label": "Qwen 3.6",
+            "note": "Ollama on this machine. The desk starts on this model.",
+            "added_at": "",
+            "engine": "ollama",
+            "builtin": True,
+        },
+        {
+            "tag": QWEN38_TAG,
+            "label": "Qwen 3.8 27B",
+            "note": "NVFP4 on this Spark, port 18765. Switching here stops every other chat model.",
+            "added_at": "",
+            "engine": "vllm",
+            "builtin": True,
+        },
+        {
+            "tag": QWEN4_TAG,
+            "label": "Qwen 4 35B",
+            "note": "Qwen4-35B-A3B in Ollama, about 37 GB. Needs Ollama 0.40.21 or newer. Switching here stops every other chat model.",
+            "added_at": "",
+            "engine": "ollama",
+            "builtin": True,
+        },
+    ]
+
+
 def with_running(session: Session, running: str) -> list[dict]:
-    rows = catalog(session)
-    if valid_tag(running) and not any(row["tag"] == running for row in rows):
-        rows.insert(0, {"tag": running, "label": running, "note": "Started with the running process.", "added_at": ""})
+    rows: list[dict] = []
+    seen: set[str] = set()
+    for source in (builtin_models(), catalog(session)):
+        for row in source:
+            if row["tag"] in seen:
+                continue
+            seen.add(row["tag"])
+            item = dict(row)
+            item["engine"] = row.get("engine") or engine_for(row["tag"])
+            item["builtin"] = bool(row.get("builtin"))
+            rows.append(item)
+    if valid_tag(running) and running not in seen:
+        rows.insert(
+            0,
+            {
+                "tag": running,
+                "label": running,
+                "note": "Started with the running process.",
+                "added_at": "",
+                "engine": engine_for(running),
+                "builtin": False,
+            },
+        )
     return rows
 
 
@@ -114,7 +190,7 @@ def add_model(session: Session, tag: str, label: str, note: str) -> dict:
     if not valid_tag(tag):
         raise ValueError("Use an Ollama tag such as qwen3.6:latest. Spaces and web addresses are not tags.")
     rows = catalog(session)
-    if any(row["tag"] == tag for row in rows):
+    if tag in {row["tag"] for row in builtin_models()} or any(row["tag"] == tag for row in rows):
         raise ValueError("That model is already in the catalog.")
     if len(rows) >= MAX_MODELS:
         raise ValueError("The catalog is full. Remove a model before adding another.")

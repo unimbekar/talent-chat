@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 
 import { BackButton } from "@/components/back-button";
+import { ComposeMail } from "@/components/compose-email";
 import { BurdenCalculator } from "@/components/burden/burden-calculator";
 import { BurdenChip } from "@/components/burden/burden-chip";
 import type { BurdenInputs, SavedBurden } from "@/lib/burden";
@@ -205,7 +206,7 @@ export default function SubmissionPage() {
             Pipeline
           </Link>
         </div>
-        <div className="mt-3 flex flex-wrap items-start justify-between gap-3">
+        <div className="mt-3 flex flex-col gap-3">
           <div>
             <p className="text-sm text-ink/60">
               <Link href={`/admin/candidates/${row.candidate.id}`} className="text-pine underline">
@@ -221,10 +222,21 @@ export default function SubmissionPage() {
               {row.job.location || "No city"} · submitted {whenExact(row.created_at)}
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex w-full flex-wrap items-center gap-2">
             <Button asChild size="sm">
               <Link href={reviewHref(row.job.requisition_code, row.candidate.id)}>Review</Link>
             </Button>
+            <ComposeMail
+              className="text-sm font-medium text-pine hover:underline"
+              person={{
+                id: row.candidate.id,
+                full_name: row.candidate.full_name,
+                email: row.candidate.email,
+                mandatory_pct: null,
+                meets_bar: false,
+              }}
+              job={row.job}
+            />
             <Button asChild size="sm" variant="outline">
               <Link href={resumeUpdateHref(row.job.requisition_code, row.candidate.id)}>Update résumé</Link>
             </Button>

@@ -35,6 +35,8 @@ services:
       DATABASE_URL: postgresql+psycopg://app_admin:${APP_ADMIN_DB_PASSWORD:-admin}@postgres:5432/talent
       DATABASE_PUBLIC_URL: postgresql+psycopg://app_public:${APP_PUBLIC_DB_PASSWORD:-public}@postgres:5432/talent
       DATABASE_MIGRATE_URL: postgresql+psycopg://postgres:${POSTGRES_PASSWORD:-postgres}@postgres:5432/talent
+      MODEL_STATE_DIR: /app/runtime
+      MODEL_CONTROL: "1"
       APP_ADMIN_DB_PASSWORD: ${APP_ADMIN_DB_PASSWORD:-admin}
       APP_PUBLIC_DB_PASSWORD: ${APP_PUBLIC_DB_PASSWORD:-public}
       FILE_DIR: /app/data/uploads
@@ -58,6 +60,8 @@ services:
       - ${RESUME_HOST_DIR:-/mnt/synology/janus-soft/Candidates}:/resumes:ro
       - ${RESUME_LIBRARY_HOST:-/mnt/synology/janus-soft}:/library:ro
       - ${HOME}/.aws:/root/.aws
+      - ./runtime:/app/runtime
+      - /var/run/docker.sock:/var/run/docker.sock
     depends_on:
       postgres:
         condition: service_healthy

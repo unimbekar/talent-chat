@@ -5,12 +5,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import { BurdenChip } from "@/components/burden/burden-chip";
+import { ComposeMail } from "@/components/compose-email";
 import { SubmissionForm } from "@/components/submission-form";
 import { StageBadge } from "@/components/stage-badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useCan } from "@/lib/desk";
-import { money, personName, resumeUpdateHref, reviewHref, when, type StageInfo, type SubmissionCard } from "@/lib/pipeline";
+import { errorMessage, money, personName, resumeUpdateHref, reviewHref, when, type StageInfo, type SubmissionCard } from "@/lib/pipeline";
 
 type Board = {
   stages: StageInfo[];
@@ -22,12 +23,16 @@ type Board = {
 export default function PipelinePage() {
   const router = useRouter();
   const canBurden = useCan("burden");
+  const canDelete = useCan("delete");
   const [board, setBoard] = useState<Board | null>(null);
   const [stage, setStage] = useState("");
   const [scope, setScope] = useState<"active" | "closed" | "all">("active");
   const [query, setQuery] = useState("");
   const [composer, setComposer] = useState(false);
   const [error, setError] = useState("");
+  const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     const params = new URLSearchParams();
@@ -49,7 +54,30 @@ export default function PipelinePage() {
       });
     }, 180);
     return () => window.clearTimeout(handle);
-  }, [stage, scope, query, router, composer]);
+  }, [stage, scope, query, router, composer, reloadKey]);
+
+  async function removeSubmission(id: string) {
+    setDeleting(true);
+    setError("");
+    try {
+      const response = await fetch(`/api/admin/submissions/${id}`, { method: "DELETE" });
+      if (response.status === 401) {
+        router.push("/admin/login");
+        return;
+      }
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        setError(errorMessage(data, "The submission was not deleted."));
+        return;
+      }
+      setConfirmId(null);
+      setReloadKey((value) => value + 1);
+    } catch {
+      setError("The submission was not deleted.");
+    } finally {
+      setDeleting(false);
+    }
+  }
 
   function chooseStage(key: string) {
     setStage((current) => (current === key ? "" : key));
@@ -165,14 +193,44 @@ export default function PipelinePage() {
                   Updated {when(row.updated_at)}
                   {row.comment_count ? ` · ${row.comment_count} ${row.comment_count === 1 ? "comment" : "comments"}` : ""}
                 </span>
-                <span className="mt-2 flex flex-wrap items-center gap-2">
+                <span className="mt-2 flex w-full flex-wrap items-center gap-2">
                   <Button asChild size="sm">
                     <Link href={reviewHref(row.job.requisition_code, row.candidate.id)}>Review</Link>
                   </Button>
                   <Link href={resumeUpdateHref(row.job.requisition_code, row.candidate.id)} className="text-sm text-pine hover:underline">
                     Update résumé
                   </Link>
+                  <ComposeMail
+                    className="text-sm text-pine hover:underline"
+                    person={{
+                      id: row.candidate.id,
+                      full_name: row.candidate.full_name,
+                      email: row.candidate.email,
+                      mandatory_pct: null,
+                      meets_bar: false,
+                    }}
+                    job={row.job}
+                  />
+                  <Link href={`/admin/submissions/${row.id}`} className="text-sm text-pine hover:underline">
+                    Edit
+                  </Link>
+                  {canDelete && confirmId !== row.id && (
+                    <Button type="button" size="sm" variant="danger" onClick={() => setConfirmId(row.id)}>
+                      Delete
+                    </Button>
+                  )}
                 </span>
+                {canDelete && confirmId === row.id && (
+                  <span className="mt-2 flex w-full flex-wrap items-center gap-2 text-sm">
+                    <span>Delete this submission? The stage history and comments go with it. {personName(row.candidate)} stays on file.</span>
+                    <Button type="button" size="sm" variant="danger" disabled={deleting} onClick={() => void removeSubmission(row.id)}>
+                      {deleting ? "Deleting…" : "Delete permanently"}
+                    </Button>
+                    <Button type="button" size="sm" variant="outline" disabled={deleting} onClick={() => setConfirmId(null)}>
+                      Cancel
+                    </Button>
+                  </span>
+                )}
               </div>
               <span className="flex flex-wrap items-center justify-end gap-3">
                 {canBurden && row.burden_summary && <BurdenChip summary={row.burden_summary} />}

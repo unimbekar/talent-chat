@@ -160,9 +160,13 @@ class OpenAICompatClient:
 
     def _base_payload(self, temperature: float) -> dict:
         # Ollama's /v1 ignores "think"; reasoning_effort "none" is what turns thinking off.
+        # vLLM Qwen 3.8 ignores both and thinks unless the chat template is told not to.
+        # While it thinks, the visible reply stays empty.
         payload: dict = {"model": self.model, "temperature": temperature, "think": False}
         if self.reasoning_effort:
             payload["reasoning_effort"] = self.reasoning_effort
+        else:
+            payload["chat_template_kwargs"] = {"enable_thinking": False}
         return payload
 
     def complete(self, *, system: str, user: str, temperature: float, json_mode: bool) -> str:

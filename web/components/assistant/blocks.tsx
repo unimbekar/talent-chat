@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Check, Download, ExternalLink, X } from "lucide-react";
 
 import { CandidateActions } from "@/components/candidate-actions";
+import { ComposeMail } from "@/components/compose-email";
 import { copyText } from "@/components/candidate-mail";
 import { SectionBody } from "@/components/knowledge/section-view";
 import { StageBadge } from "@/components/stage-badge";
@@ -236,7 +237,7 @@ function SubmissionsBlock({ block }: { block: Extract<Block, { type: "submission
       ) : (
         <ul className="divide-y divide-line">
           {rows.map((row: SubmissionRow) => (
-            <li key={row.id} className="flex items-center gap-2 px-3 py-2">
+            <li key={row.id} className="flex flex-wrap items-center gap-2 px-3 py-2">
               <div className="min-w-0 flex-1">
                 <Link href={`/admin/submissions/${row.id}`} className="block truncate text-sm font-medium text-ink hover:text-pine hover:underline">
                   {row.candidate}
@@ -256,6 +257,16 @@ function SubmissionsBlock({ block }: { block: Extract<Block, { type: "submission
               <Link href={resumeUpdateHref(row.code, row.candidate_id)} className="shrink-0 text-[11px] font-medium text-pine hover:underline">
                 Update résumé
               </Link>
+              <ComposeMail
+                className="shrink-0 text-[11px] font-medium text-pine hover:underline"
+                person={{
+                  id: row.candidate_id,
+                  full_name: row.candidate,
+                  mandatory_pct: null,
+                  meets_bar: false,
+                }}
+                job={{ requisition_code: row.code, title: row.title, location: null }}
+              />
             </li>
           ))}
         </ul>
@@ -390,12 +401,31 @@ function ProfileBlock({ block }: { block: Extract<Block, { type: "profile" }> })
         <Fact label="Skills" value={(c.skills || []).slice(0, 12).join(", ")} />
         <Fact
           label="Best jobs"
-          value={(c.best_matching_jobs || []).slice(0, 4).map((job: any) => (
-            <Link key={job.code} href={`/admin/review?job=${job.code}&candidate=${c.id}`} className="mr-2 font-mono text-pine hover:underline">
-              {job.code}
-              {job.mandatory_pct != null ? ` ${Math.round(job.mandatory_pct * 100)}%` : ""}
-            </Link>
-          ))}
+          value={
+            (c.best_matching_jobs || []).length ? (
+              <span className="flex flex-col gap-1">
+                {(c.best_matching_jobs || []).slice(0, 4).map((job: { code: string; title?: string | null; location?: string | null; mandatory_pct?: number | null }) => (
+                  <span key={job.code} className="flex flex-wrap items-center gap-2">
+                    <Link href={`/admin/review?job=${job.code}&candidate=${c.id}`} className="font-mono text-pine hover:underline">
+                      {job.code}
+                      {job.mandatory_pct != null ? ` ${Math.round(job.mandatory_pct * 100)}%` : ""}
+                    </Link>
+                    <ComposeMail
+                      className="text-[11px] font-medium text-pine hover:underline"
+                      person={{
+                        id: c.id,
+                        full_name: c.name || null,
+                        email: c.email || null,
+                        mandatory_pct: typeof job.mandatory_pct === "number" ? job.mandatory_pct : null,
+                        meets_bar: false,
+                      }}
+                      job={{ requisition_code: job.code, title: job.title || null, location: job.location || null }}
+                    />
+                  </span>
+                ))}
+              </span>
+            ) : null
+          }
         />
         <Fact
           label="Submitted"

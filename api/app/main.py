@@ -10,6 +10,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from app.admin.assistant.routes import router as assistant_router
+from app.admin.chat_routes import router as chat_router
 from app.admin.benefits_routes import public_router as public_benefits_router
 from app.admin.benefits_routes import router as benefits_router
 from app.admin.pipeline import router as pipeline_router
@@ -23,6 +24,7 @@ from app.admin.visitors import router as visitors_router
 from app.config import get_settings
 from app.core.crawler import HttpFetcher, run_crawl
 from app.core.embed import FastEmbedder
+from app.core.engines import base_for, reasoning_for
 from app.core.llm import build_llm_client
 from app.db import admin_session
 from app.knowledge.routes import router as knowledge_router
@@ -62,10 +64,11 @@ def _crawl_once() -> None:
             settings.careers_url,
             llm=build_llm_client(
                 settings.llm_backend,
-                settings.llm_base_url,
+                base_for(model, settings.llm_base_url),
                 model,
                 settings.llm_api_key,
                 settings.aws_region,
+                reasoning_effort=reasoning_for(model, settings.llm_reasoning_effort),
             ),
             embedder=FastEmbedder(settings.embedding_model),
         )
@@ -120,33 +123,36 @@ async def lifespan(app: FastAPI):
     if settings.llm_backend == "bedrock" and not settings.s3_bucket.strip():
         logger.warning("S3_BUCKET is empty while LLM_BACKEND=bedrock; résumé files stay on container disk")
     chat_model = settings.llm_model
-    assistant_model = settings.assistant_model.strip()
     try:
         saved_chat, saved_assistant = _saved_model_names()
         if saved_chat:
             chat_model = saved_chat
-        if saved_assistant:
-            assistant_model = saved_assistant
+        if saved_assistant and saved_assistant != chat_model:
+            logger.info("assistant model %s ignored; the desk runs %s only", saved_assistant, chat_model)
     except Exception:
         logger.exception("saved model settings unavailable; starting with the environment model")
     app.state.llm = build_llm_client(
         settings.llm_backend,
-        settings.llm_base_url,
+        base_for(chat_model, settings.llm_base_url),
         chat_model,
         settings.llm_api_key,
         settings.aws_region,
+        reasoning_effort=reasoning_for(chat_model, settings.llm_reasoning_effort),
     )
     app.state.running_model = chat_model
-    if assistant_model and assistant_model != chat_model:
-        backend = settings.assistant_backend.strip() or settings.llm_backend
+    app.state.assistant_llm = None
+    app.state.running_assistant_model = chat_model
+    remote = settings.assistant_backend.strip()
+    remote_model = settings.assistant_model.strip()
+    if remote and remote != settings.llm_backend and remote_model:
         app.state.assistant_llm = build_llm_client(
-            backend,
+            remote,
             settings.llm_base_url,
-            assistant_model,
+            remote_model,
             settings.llm_api_key,
             settings.aws_region,
         )
-    app.state.running_assistant_model = assistant_model or chat_model
+        app.state.running_assistant_model = remote_model
     app.state.embedder = FastEmbedder(settings.embedding_model)
     threading.Thread(target=_rechunk_knowledge, args=(app.state.embedder,), name="knowledge-sections", daemon=True).start()
     if settings.warm_resume_cache:
@@ -170,6 +176,7 @@ def create_app() -> FastAPI:
     app.include_router(reports_router)
     app.include_router(resume_update_router)
     app.include_router(assistant_router)
+    app.include_router(chat_router)
     app.include_router(knowledge_router)
     app.include_router(benefits_router)
     app.include_router(public_benefits_router)

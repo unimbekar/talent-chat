@@ -405,6 +405,7 @@ function MatchPage() {
               resumeNames={resumeNames}
               candidateId={profile?.id || candidateId}
               candidateName={profile?.full_name || null}
+              candidateEmail={profile?.email || null}
               submission={submitted[row.requisition_code]}
               submitting={submittingCode === row.requisition_code}
               onSubmit={() => submitTo(row.requisition_code)}
@@ -493,6 +494,7 @@ function MatchCard({
   resumeNames,
   candidateId,
   candidateName,
+  candidateEmail,
   submission,
   submitting,
   onSubmit,
@@ -503,6 +505,7 @@ function MatchCard({
   resumeNames: string[];
   candidateId: string;
   candidateName: string | null;
+  candidateEmail: string | null;
   submission?: SubmissionLink;
   submitting: boolean;
   onSubmit: () => void;
@@ -613,6 +616,8 @@ function MatchCard({
         <ComposeEmail
           subject={mailSubject}
           body={mailBody}
+          toEmail={candidateEmail}
+          job={row}
           onSubject={setMailSubject}
           onBody={setMailBody}
           onRestore={() => {

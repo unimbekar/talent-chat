@@ -124,12 +124,22 @@ def main() -> None:
     llm = None
     if not args.no_llm:
         settings = get_settings()
+        from app.core.engines import base_for, reasoning_for
+        from app.db import admin_session
+        from app.desk_settings import saved_chat_model
+
+        session = admin_session()
+        try:
+            model = saved_chat_model(session) or settings.llm_model
+        finally:
+            session.close()
         llm = build_llm_client(
             settings.llm_backend,
-            settings.llm_base_url,
-            settings.llm_model,
+            base_for(model, settings.llm_base_url),
+            model,
             settings.llm_api_key,
             settings.aws_region,
+            reasoning_effort=reasoning_for(model, settings.llm_reasoning_effort),
         )
     outcome = relocate(llm, dry_run=args.dry_run)
 

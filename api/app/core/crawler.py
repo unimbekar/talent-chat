@@ -13,6 +13,7 @@ from app.core.embed import Embedder, cosine
 from app.core.listing_parser import parse_listing_html
 from app.core.llm import LLMClient
 from app.core.redact import redact_ssn
+from app.core.post_draft import DESK_SOURCE
 from app.core.structure import structure_job
 from app.core.tokens import chunk_text, job_vector_text
 from app.models import CrawlState, Job, JobChunk, RemovedJob
@@ -210,6 +211,8 @@ def run_crawl(
 
     for job in session.scalars(select(Job)).all():
         if job.requisition_code not in seen and job.status != "closed":
+            if (job.source_line or "") == DESK_SOURCE:
+                continue
             job.status = "closed"
             if not (job.close_note or "").strip():
                 job.close_note = "No longer listed on the careers page."

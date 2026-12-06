@@ -26,6 +26,7 @@ CAPABILITIES = {
     "export": "export reports",
     "team": "manage desk accounts",
     "visitors": "see careers-site visitor numbers",
+    "chat": "chat with the model",
 }
 
 

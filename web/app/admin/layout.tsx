@@ -3,7 +3,7 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Activity, BarChart3, BookOpen, Briefcase, Calculator, ChevronDown, ClipboardCheck, FilePenLine, FolderInput, Gift, KeyRound, LayoutDashboard, LogOut, Route, Search, Settings, Target, UserCog, Users } from "lucide-react";
+import { Activity, BarChart3, BookOpen, Briefcase, Calculator, ChevronDown, ClipboardCheck, FilePenLine, FolderInput, Gift, KeyRound, LayoutDashboard, LogOut, MessageSquare, Route, Search, Settings, Target, UserCog, Users } from "lucide-react";
 
 import { AdminOnly, RoleBadge } from "@/components/admin-only";
 import { AssistantPanel, type PanelMode } from "@/components/assistant/assistant-panel";
@@ -23,6 +23,7 @@ const NAV: (NavItem & { needs?: Capability })[] = [
   { href: "/admin/pipeline", label: "Pipeline", icon: Route },
   { href: "/admin/review", label: "Review", icon: ClipboardCheck },
   { href: "/admin/resume-update", label: "Update résumé", icon: FilePenLine },
+  { href: "/admin/chat", label: "Chat", icon: MessageSquare, needs: "chat" },
   { href: "/admin/find", label: "Find", icon: Search },
   { href: "/admin/match", label: "Match", icon: Target },
   { href: "/admin/burden", label: "Burden", icon: Calculator, needs: "burden" },
@@ -36,7 +37,7 @@ const NAV: (NavItem & { needs?: Capability })[] = [
   { href: "/admin/password", label: "Password", icon: KeyRound },
 ];
 
-const PRIMARY = new Set(["/admin/dashboard", "/admin/jobs", "/admin/candidates", "/admin/pipeline", "/admin/review", "/admin/resume-update"]);
+const PRIMARY = new Set(["/admin/dashboard", "/admin/jobs", "/admin/candidates", "/admin/pipeline", "/admin/review", "/admin/resume-update", "/admin/chat"]);
 
 const MENU_GROUPS = [
   { label: "Search", hrefs: ["/admin/find", "/admin/match"] },

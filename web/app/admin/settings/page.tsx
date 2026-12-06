@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
-type ModelRow = { tag: string; label: string; note: string; added_at: string };
+type ModelRow = { tag: string; label: string; note: string; added_at: string; engine?: string; builtin?: boolean; on_disk?: boolean | null; size_bytes?: number | null };
 
 type DeskSettings = {
   theme: "dark" | "light";
@@ -20,8 +20,12 @@ type DeskSettings = {
   running_assistant_model: string;
   llm_backend: string;
   embedding_model: string;
+  ollama_version?: string;
   deploy_required: boolean;
   deploy_command: string;
+  job_match_top: number;
+  job_match_min_pct: number;
+  switch_note?: string;
 };
 
 const EMPTY: DeskSettings = {
@@ -35,6 +39,8 @@ const EMPTY: DeskSettings = {
   embedding_model: "",
   deploy_required: false,
   deploy_command: "docker compose up -d --build api",
+  job_match_top: 3,
+  job_match_min_pct: 75,
 };
 
 function messageOf(data: { detail?: string | { msg?: string }[] }, fallback: string) {
@@ -47,7 +53,6 @@ export default function SettingsPage() {
   const [desk, setDesk] = useState<DeskSettings>(EMPTY);
   const [account, setAccount] = useState("");
   const [chat, setChat] = useState("");
-  const [assistant, setAssistant] = useState("");
   const [tag, setTag] = useState("");
   const [label, setLabel] = useState("");
   const [note, setNote] = useState("");
@@ -55,6 +60,8 @@ export default function SettingsPage() {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState("");
   const [copied, setCopied] = useState(false);
+  const [matchTop, setMatchTop] = useState("3");
+  const [matchMin, setMatchMin] = useState("75");
 
   useEffect(() => {
     let gone = false;
@@ -77,7 +84,8 @@ export default function SettingsPage() {
       const data = (await response.json()) as DeskSettings;
       setDesk(data);
       setChat(data.chat_model);
-      setAssistant(data.assistant_model === data.chat_model ? "" : data.assistant_model);
+      setMatchTop(String(data.job_match_top ?? 3));
+      setMatchMin(String(data.job_match_min_pct ?? 75));
       document.documentElement.dataset.theme = data.theme;
     }
     load().catch(() => setError("Settings could not be loaded."));
@@ -89,8 +97,44 @@ export default function SettingsPage() {
   function apply(data: DeskSettings) {
     setDesk(data);
     setChat(data.chat_model);
-    setAssistant(data.assistant_model === data.chat_model ? "" : data.assistant_model);
+    setMatchTop(String(data.job_match_top ?? 3));
+    setMatchMin(String(data.job_match_min_pct ?? 75));
     document.documentElement.dataset.theme = data.theme;
+  }
+
+  async function saveMatches(event: FormEvent) {
+    event.preventDefault();
+    const top = Number(matchTop);
+    const minimum = Number(matchMin);
+    if (!Number.isInteger(top) || top < 1 || top > 10) {
+      setError("Top matches is a whole number from 1 to 10.");
+      setNotice("");
+      return;
+    }
+    if (!Number.isInteger(minimum) || minimum < 50 || minimum > 100) {
+      setError("Minimum match is a whole percent from 50 to 100.");
+      setNotice("");
+      return;
+    }
+    setError("");
+    setNotice("");
+    setBusy("matches");
+    try {
+      const response = await fetch("/api/admin/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ job_match_top: top, job_match_min_pct: minimum }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        setError(messageOf(data, "The match settings could not be saved."));
+        return;
+      }
+      apply(data);
+      setNotice(`The Jobs page now shows the top ${data.job_match_top} people at ${data.job_match_min_pct}% or above.`);
+    } finally {
+      setBusy("");
+    }
   }
 
   async function saveTheme(theme: "dark" | "light") {
@@ -127,7 +171,7 @@ export default function SettingsPage() {
       const response = await fetch("/api/admin/settings", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ chat_model: chat, assistant_model: assistant }),
+        body: JSON.stringify({ chat_model: chat, assistant_model: "" }),
       });
       const data = await response.json();
       if (!response.ok) {
@@ -135,7 +179,7 @@ export default function SettingsPage() {
         return;
       }
       apply(data);
-      setNotice(data.deploy_required ? "Saved. Rebuild the API to deploy this model." : "Saved. The running process already uses this model.");
+      setNotice(data.switch_note || (data.deploy_required ? "Saved. Rebuild the API to deploy this model." : "Saved. The desk is using this model."));
     } finally {
       setBusy("");
     }
@@ -161,13 +205,14 @@ export default function SettingsPage() {
       setTag("");
       setLabel("");
       setNote("");
-      setNotice("Added to the catalog. Choose it below, then rebuild the API to deploy it.");
+      setNotice("Added to the catalog. Choose it and save. The desk runs that one model.");
     } finally {
       setBusy("");
     }
   }
 
-  async function removeModel(modelTag: string) {
+  async function removeModel(modelTag: string, label: string) {
+    if (!window.confirm(`Delete ${label} from this machine? This frees its disk space and memory. You can download it again later.`)) return;
     setError("");
     setNotice("");
     setBusy(modelTag);
@@ -175,11 +220,11 @@ export default function SettingsPage() {
       const response = await fetch(`/api/admin/settings/models?tag=${encodeURIComponent(modelTag)}`, { method: "DELETE" });
       const data = await response.json();
       if (!response.ok) {
-        setError(messageOf(data, "That model could not be removed."));
+        setError(messageOf(data, "That model could not be deleted."));
         return;
       }
       apply(data);
-      setNotice("Removed from the catalog.");
+      setNotice(data.switch_note || "Deleted.");
     } finally {
       setBusy("");
     }
@@ -195,13 +240,13 @@ export default function SettingsPage() {
     }
   }
 
-  const choiceDirty = chat !== desk.chat_model || (assistant || desk.chat_model) !== desk.assistant_model;
+  const choiceDirty = chat !== desk.chat_model;
 
   return (
     <main className="mx-auto w-full max-w-3xl px-4 py-8 sm:px-6">
       <p className="careers-kicker">Desk</p>
       <h1 className="page-title mt-2">Settings</h1>
-      <p className="page-lead">Appearance applies at once. A new local model is recorded here and starts answering after the API is rebuilt.</p>
+      <p className="page-lead">Appearance applies at once. The desk runs one chat model. Saving a model switches answers and the assistant to it.</p>
 
       {error && (
         <p className="mt-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800" role="alert">
@@ -236,30 +281,58 @@ export default function SettingsPage() {
       </section>
 
       <section className="panel mt-6 p-5 sm:p-6">
+        <h2 className="text-lg font-medium tracking-tight">Job list matches</h2>
+        <p className="mt-1 text-sm leading-6 text-ink/60">
+          Each open job shows this many people when they cover at least this share of the mandatory lines. The Jobs page picks the new numbers up the next time it ranks.
+        </p>
+        <form onSubmit={saveMatches} className="mt-5 grid gap-4 sm:grid-cols-[8rem_8rem_auto] sm:items-end">
+          <div>
+            <Label htmlFor="match-top">Top matches</Label>
+            <Input
+              id="match-top"
+              className="mt-1.5"
+              inputMode="numeric"
+              min={1}
+              max={10}
+              value={matchTop}
+              onChange={(event) => setMatchTop(event.target.value)}
+            />
+          </div>
+          <div>
+            <Label htmlFor="match-min">Minimum %</Label>
+            <Input
+              id="match-min"
+              className="mt-1.5"
+              inputMode="numeric"
+              min={50}
+              max={100}
+              value={matchMin}
+              onChange={(event) => setMatchMin(event.target.value)}
+            />
+          </div>
+          <Button type="submit" disabled={busy === "matches"}>
+            {busy === "matches" ? "Saving…" : "Save"}
+          </Button>
+        </form>
+      </section>
+
+      <section className="panel mt-6 p-5 sm:p-6">
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2 className="text-lg font-medium tracking-tight">Local models</h2>
             <p className="mt-1 text-sm leading-6 text-ink/60">
-              Add an Ollama tag that is already on this machine. Saving a choice does not switch the live process.
+              One model runs at a time. Saving a choice stops every other chat model. Delete removes that model's files from this machine.
+              {desk.ollama_version ? ` Ollama on this machine is ${desk.ollama_version}.` : ""}
             </p>
           </div>
           <Cpu className="mt-1 hidden size-5 text-ink/40 sm:block" />
         </div>
 
-        <dl className="mt-5 grid gap-3 sm:grid-cols-2">
-          <div className="rounded-xl border border-line bg-desk/60 px-4 py-3">
-            <dt className="text-xs uppercase tracking-wide text-ink/45">Running now</dt>
-            <dd className="mt-1 font-mono text-sm">{desk.running_model || "—"}</dd>
-            <dd className="mt-1 text-xs text-ink/50">
-              Assistant {desk.running_assistant_model && desk.running_assistant_model !== desk.running_model ? desk.running_assistant_model : "uses the same model"}
-            </dd>
-          </div>
-          <div className="rounded-xl border border-line bg-desk/60 px-4 py-3">
-            <dt className="text-xs uppercase tracking-wide text-ink/45">Saved for the next start</dt>
-            <dd className="mt-1 font-mono text-sm">{desk.chat_model || "—"}</dd>
-            <dd className="mt-1 text-xs text-ink/50">{desk.deploy_required ? "Waiting for a rebuild" : "Matches the running process"}</dd>
-          </div>
-        </dl>
+        <div className="mt-5 rounded-xl border border-line bg-desk/60 px-4 py-3">
+          <p className="text-xs uppercase tracking-wide text-ink/45">In use</p>
+          <p className="mt-1 font-mono text-sm">{desk.running_model || "—"}</p>
+          <p className="mt-1 text-xs text-ink/50">Answers and the assistant share this model. Embeddings stay on {desk.embedding_model || "the installed embedding model"}.</p>
+        </div>
 
         {desk.deploy_required && (
           <div className="mt-4 rounded-xl border border-amber-300/40 bg-amber-50 px-4 py-4 text-sm text-amber-950">
@@ -278,18 +351,19 @@ export default function SettingsPage() {
         )}
 
         <form onSubmit={saveModels} className="mt-5">
-          <label className="mb-3 inline-flex items-center gap-2 text-sm">
-            <input type="radio" name="assistant" checked={assistant === ""} onChange={() => setAssistant("")} />
-            Assistant uses the answers model
-          </label>
           <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line">
             {desk.models.map((model) => {
-              const running = model.tag === desk.running_model || model.tag === desk.running_assistant_model;
+              const running = model.tag === desk.running_model;
+              const size = model.size_bytes ? formatSize(model.size_bytes) : "";
               return (
                 <li key={model.tag} className="flex flex-col gap-3 bg-card px-4 py-4 sm:flex-row sm:items-center">
                   <div className="min-w-0 flex-1">
-                    <p className="truncate font-mono text-sm">{model.tag}</p>
-                    <p className="mt-0.5 truncate text-sm text-ink/70">{model.label}</p>
+                    <p className="truncate text-sm font-medium">{model.label}</p>
+                    <p className="mt-0.5 truncate font-mono text-xs text-ink/50">
+                      {model.tag}
+                      {size ? ` · ${size}` : ""}
+                      {model.on_disk === false ? " · not downloaded" : ""}
+                    </p>
                     {model.note && <p className="mt-1 text-xs leading-5 text-ink/50">{model.note}</p>}
                     {running && <p className="mt-1 text-xs text-ink/45">Running</p>}
                   </div>
@@ -297,25 +371,16 @@ export default function SettingsPage() {
                     <legend className="sr-only">{model.label}</legend>
                     <label className="inline-flex items-center gap-2">
                       <input type="radio" name="chat" checked={chat === model.tag} onChange={() => setChat(model.tag)} />
-                      Answers
-                    </label>
-                    <label className="inline-flex items-center gap-2">
-                      <input
-                        type="radio"
-                        name="assistant"
-                        checked={assistant === model.tag}
-                        onChange={() => setAssistant(model.tag)}
-                      />
-                      Assistant
+                      Use this model
                     </label>
                     <button
                       type="button"
                       className="inline-flex items-center gap-1 text-xs text-ink/50 hover:text-red-700 disabled:opacity-40"
-                      disabled={running || busy === model.tag}
-                      onClick={() => removeModel(model.tag)}
+                      disabled={running || busy === model.tag || model.on_disk === false}
+                      onClick={() => removeModel(model.tag, model.label)}
                     >
                       <Trash2 className="size-3.5" />
-                      Remove
+                      {busy === model.tag ? "Deleting…" : "Delete"}
                     </button>
                   </fieldset>
                 </li>
@@ -323,7 +388,7 @@ export default function SettingsPage() {
             })}
           </ul>
           <p className="mt-3 text-xs leading-5 text-ink/50">
-            Leave the assistant unset to use the answers model for the desk assistant as well. Embeddings stay on {desk.embedding_model || "the installed embedding model"} and are not changed here.
+            Delete is available for every model except the one in use. Qwen 4 35B appears here before it is downloaded. Saving it waits until <span className="font-mono">ollama pull qwen4:35b-a3b</span> has finished on Ollama 0.40.21 or newer.
           </p>
           <Button type="submit" className="mt-4" disabled={busy === "models" || !choiceDirty || !chat}>
             {busy === "models" ? "Saving…" : "Save model choice"}
@@ -375,6 +440,12 @@ export default function SettingsPage() {
       </section>
     </main>
   );
+}
+
+function formatSize(bytes: number) {
+  const gb = bytes / 1024 ** 3;
+  if (gb >= 1) return `${gb.toFixed(gb >= 10 ? 0 : 1)} GB`;
+  return `${Math.max(1, Math.round(bytes / 1024 ** 2))} MB`;
 }
 
 function ThemeCard({

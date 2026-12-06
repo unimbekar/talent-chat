@@ -18,7 +18,7 @@ import { downloadCsv, percent } from "@/lib/csv";
 import { useCan } from "@/lib/desk";
 import { readCache, writeCache } from "@/lib/page-cache";
 import { outreachBody, outreachSubject } from "@/lib/outreach";
-import { resumeFileUrl, reviewHref } from "@/lib/pipeline";
+import { errorMessage, resumeFileUrl, reviewHref } from "@/lib/pipeline";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 
@@ -85,6 +85,8 @@ export default function JobDetailPage() {
   const [closeNote, setCloseNote] = useState("");
   const [closing, setClosing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmCandidate, setConfirmCandidate] = useState<string | null>(null);
+  const [deletingCandidate, setDeletingCandidate] = useState(false);
   const [copiedPosting, setCopiedPosting] = useState(false);
   const [submitted, setSubmitted] = useState<SubmissionIndex>({});
   const [submissionReload, setSubmissionReload] = useState(0);
@@ -273,6 +275,35 @@ export default function JobDetailPage() {
       setMessage("The job was not closed.");
     } finally {
       setClosing(false);
+    }
+  }
+
+  async function removeCandidate(candidateId: string) {
+    setDeletingCandidate(true);
+    setMessage("");
+    try {
+      const response = await fetch(`/api/admin/resumes/${candidateId}`, { method: "DELETE" });
+      if (response.status === 401) {
+        router.push("/admin/login");
+        return;
+      }
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        setMessage(errorMessage(data, "The candidate was not deleted."));
+        return;
+      }
+      setCandidates((current) => current.filter((row) => row.id !== candidateId));
+      setSelected((current) => {
+        const next = new Set(current);
+        next.delete(candidateId);
+        return next;
+      });
+      setConfirmCandidate(null);
+      setMessage("The candidate was deleted.");
+    } catch {
+      setMessage("The candidate was not deleted.");
+    } finally {
+      setDeletingCandidate(false);
     }
   }
 
@@ -634,6 +665,14 @@ export default function JobDetailPage() {
                   <Link href={`/admin/candidates/${candidate.id}`} className="text-pine hover:underline">
                     Profile
                   </Link>
+                  <Link href={`/admin/match?id=${candidate.id}`} className="text-pine hover:underline">
+                    Edit
+                  </Link>
+                  {canDelete && confirmCandidate !== candidate.id && (
+                    <button type="button" className="text-red-700 hover:underline" onClick={() => setConfirmCandidate(candidate.id)}>
+                      Delete
+                    </button>
+                  )}
                   <Link href={`/admin/review?job=${job.requisition_code}&candidate=${candidate.id}`} className="text-pine hover:underline">
                     Review
                   </Link>
@@ -658,6 +697,17 @@ export default function JobDetailPage() {
                   )}
                 </div>
               </div>
+              {canDelete && confirmCandidate === candidate.id && (
+                <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+                  <span>Delete {candidate.full_name || "this candidate"}? The résumé, notes, and job submissions go with this person.</span>
+                  <Button type="button" size="sm" variant="danger" disabled={deletingCandidate} onClick={() => void removeCandidate(candidate.id)}>
+                    {deletingCandidate ? "Deleting…" : "Delete permanently"}
+                  </Button>
+                  <Button type="button" size="sm" variant="outline" disabled={deletingCandidate} onClick={() => setConfirmCandidate(null)}>
+                    Cancel
+                  </Button>
+                </div>
+              )}
               <div className="mt-2 grid grid-cols-2 items-stretch gap-2">
                 <CandidateScore label="Mandatory" percent={candidate.mandatory_pct} hit={candidate.mandatory_hit} total={candidate.mandatory_total} strong={candidate.meets_bar} />
                 <CandidateScore label="Desired" percent={candidate.desired_pct} hit={candidate.desired_hit} total={candidate.desired_total} strong={false} />
@@ -666,6 +716,9 @@ export default function JobDetailPage() {
                 <ComposeEmail
                   subject={mailSubject}
                   body={mailBody}
+                  toEmail={candidate.email}
+                  job={job}
+                  paragraphs={job.posting_paragraphs}
                   onSubject={setMailSubject}
                   onBody={setMailBody}
                   onRestore={() => {

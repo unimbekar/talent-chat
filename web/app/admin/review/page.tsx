@@ -6,12 +6,14 @@ import { useRouter, useSearchParams } from "next/navigation";
 
 import { BackButton } from "@/components/back-button";
 import { copyText, shown } from "@/components/candidate-mail";
+import { ComposeMail } from "@/components/compose-email";
 import { Button } from "@/components/ui/button";
 import { Download, FileSpreadsheet } from "lucide-react";
 
 import { downloadCsv, percent } from "@/lib/csv";
+import { useCan } from "@/lib/desk";
 import { readCache, writeCache } from "@/lib/page-cache";
-import { resumeFileUrl } from "@/lib/pipeline";
+import { errorMessage, resumeFileUrl } from "@/lib/pipeline";
 
 type JobOption = { requisition_code: string; title: string | null; status: string };
 type CandidateOption = {
@@ -189,6 +191,19 @@ function ReviewPage() {
     setPicked((current) =>
       current.some((entry) => entry.id === item.id) ? current.filter((entry) => entry.id !== item.id) : [...current, item].slice(0, MAX_CANDIDATES),
     );
+  }
+
+  async function removeReviewed(id: string): Promise<string> {
+    const response = await fetch(`/api/admin/resumes/${id}`, { method: "DELETE" });
+    if (response.status === 401) {
+      router.push("/admin/login");
+      return "Sign in required.";
+    }
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) return errorMessage(data, "The candidate was not deleted.");
+    setOutcome((current) => (current ? { ...current, reviews: current.reviews.filter((row) => row.candidate.id !== id) } : current));
+    setPicked((current) => current.filter((row) => row.id !== id));
+    return "";
   }
 
   function runReview() {
@@ -445,6 +460,7 @@ function ReviewPage() {
               review={review}
               position={ranked.length > 1 ? index + 1 : null}
               open={expanded.has(review.candidate.id)}
+              onDeleted={removeReviewed}
               onToggle={() =>
                 setExpanded((current) => {
                   const next = new Set(current);
@@ -466,7 +482,23 @@ function canDownload(candidate: CandidateOption): boolean {
   return Boolean(candidate.has_file || candidate.original_filename);
 }
 
-function ReviewRow({ review, position, open, onToggle }: { review: Review; position: number | null; open: boolean; onToggle: () => void }) {
+function ReviewRow({
+  review,
+  position,
+  open,
+  onToggle,
+  onDeleted,
+}: {
+  review: Review;
+  position: number | null;
+  open: boolean;
+  onToggle: () => void;
+  onDeleted: (id: string) => Promise<string>;
+}) {
+  const canDelete = useCan("delete");
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [rowError, setRowError] = useState("");
   const name = review.candidate.full_name || "Unnamed résumé";
   return (
     <article className={`rounded-xl border bg-card ${review.meets_bar ? "border-pine" : "border-line"}`}>
@@ -478,14 +510,34 @@ function ReviewRow({ review, position, open, onToggle }: { review: Review; posit
               {name}
             </Link>
             <Link href={`/admin/match?id=${review.candidate.id}`} className="text-xs text-pine hover:underline">
+              Edit
+            </Link>
+            <Link href={`/admin/match?id=${review.candidate.id}`} className="text-xs text-pine hover:underline">
               Rank
             </Link>
+            {canDelete && !confirm && (
+              <button type="button" className="text-xs text-red-700 hover:underline" onClick={() => setConfirm(true)}>
+                Delete
+              </button>
+            )}
             <Link
               href={`/admin/resume-update?job=${encodeURIComponent(review.job.requisition_code)}&candidate=${review.candidate.id}`}
               className="text-xs font-medium text-pine hover:underline"
             >
               Update résumé
             </Link>
+            <ComposeMail
+              className="text-xs font-medium text-pine hover:underline"
+              person={{
+                id: review.candidate.id,
+                full_name: review.candidate.full_name,
+                email: review.candidate.email,
+                mandatory_pct: review.mandatory_pct,
+                meets_bar: review.meets_bar,
+                matched_lines: review.mandatory_matched,
+              }}
+              job={review.job}
+            />
             {canDownload(review.candidate) && (
               <a
                 href={resumeFileUrl(review.candidate.id, true)}
@@ -502,6 +554,34 @@ function ReviewRow({ review, position, open, onToggle }: { review: Review; posit
             {review.candidate.original_filename ? ` · ${review.candidate.original_filename}` : ""}
           </p>
           {!open && <ExperienceChips items={[...(review.mandatory_experience || []), ...(review.desired_experience || [])]} />}
+          {confirm && (
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+              <span>Delete {name}? The résumé, notes, and job submissions go with this person.</span>
+              <Button
+                type="button"
+                size="sm"
+                variant="danger"
+                disabled={busy}
+                onClick={() => {
+                  setBusy(true);
+                  setRowError("");
+                  void onDeleted(review.candidate.id).then((message) => {
+                    setBusy(false);
+                    if (message) {
+                      setRowError(message);
+                      setConfirm(false);
+                    }
+                  });
+                }}
+              >
+                {busy ? "Deleting…" : "Delete permanently"}
+              </Button>
+              <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => setConfirm(false)}>
+                Cancel
+              </Button>
+              {rowError && <span className="text-red-700">{rowError}</span>}
+            </div>
+          )}
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <ScorePill label="Mandatory" percent={review.mandatory_pct} hit={review.mandatory_hit} total={review.mandatory_total} strong={review.meets_bar} />

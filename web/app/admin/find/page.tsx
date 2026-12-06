@@ -13,7 +13,8 @@ import { ClipboardCheck, Download } from "lucide-react";
 
 import { SkillSearch, SkillYears, type SkillNeed, type SkillYear } from "@/components/skill-search";
 import { downloadCsv } from "@/lib/csv";
-import { reviewHref } from "@/lib/pipeline";
+import { useCan } from "@/lib/desk";
+import { errorMessage, reviewHref } from "@/lib/pipeline";
 import { writeCache } from "@/lib/page-cache";
 
 type Person = {
@@ -59,6 +60,7 @@ const STORAGE_KEY = "talent-find-results";
 
 export default function FindPage() {
   const router = useRouter();
+  const canDelete = useCan("delete");
   const [draft, setDraft] = useState("Find me all candidates with ServiceNow experience who live in Maryland.");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -68,6 +70,8 @@ export default function FindPage() {
   const [copyNote, setCopyNote] = useState("");
   const [restored, setRestored] = useState(false);
   const [skillBusy, setSkillBusy] = useState(false);
+  const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     const raw = sessionStorage.getItem(STORAGE_KEY);
@@ -150,6 +154,38 @@ export default function FindPage() {
       setError("The skill search did not complete.");
     } finally {
       setSkillBusy(false);
+    }
+  }
+
+  async function removePerson(id: string) {
+    setDeleting(true);
+    setError("");
+    try {
+      const response = await fetch(`/api/admin/resumes/${id}`, { method: "DELETE" });
+      if (response.status === 401) {
+        router.push("/admin/login");
+        return;
+      }
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        setError(errorMessage(data, "The candidate was not deleted."));
+        return;
+      }
+      setResult((current) =>
+        current
+          ? { ...current, candidates: current.candidates.filter((person) => person.id !== id) }
+          : current,
+      );
+      setSelected((current) => {
+        const next = new Set(current);
+        next.delete(id);
+        return next;
+      });
+      setConfirmId(null);
+    } catch {
+      setError("The candidate was not deleted.");
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -297,8 +333,16 @@ export default function FindPage() {
                       {person.full_name || "Unnamed résumé"}
                     </Link>
                     <Link href={`/admin/match?id=${person.id}`} className="ml-2 text-xs text-pine hover:underline">
+                      Edit
+                    </Link>
+                    <Link href={`/admin/match?id=${person.id}`} className="ml-2 text-xs text-pine hover:underline">
                       Rank
                     </Link>
+                    {canDelete && confirmId !== person.id && (
+                      <button type="button" className="ml-2 text-xs text-red-700 hover:underline" onClick={() => setConfirmId(person.id)}>
+                        Delete
+                      </button>
+                    )}
                     <Link href={reviewHref(undefined, person.id)} className="ml-2 text-xs text-pine hover:underline">
                       Review
                     </Link>
@@ -320,6 +364,17 @@ export default function FindPage() {
                     </Button>
                   </div>
                 ) : null}
+                {canDelete && confirmId === person.id && (
+                  <div className="flex flex-wrap items-center gap-2 text-sm">
+                    <span>Delete {person.full_name || "this candidate"}? The résumé, notes, and job submissions go with this person.</span>
+                    <Button type="button" size="sm" variant="danger" disabled={deleting} onClick={() => void removePerson(person.id)}>
+                      {deleting ? "Deleting…" : "Delete permanently"}
+                    </Button>
+                    <Button type="button" size="sm" variant="outline" disabled={deleting} onClick={() => setConfirmId(null)}>
+                      Cancel
+                    </Button>
+                  </div>
+                )}
               </li>
             ))}
           </ul>

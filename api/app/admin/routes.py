@@ -46,7 +46,10 @@ from app.admin.rank import _posting_lines, embed_candidate, rank_jobs
 from app.core.score import MANDATORY_BAR, gate_mandatory, section_coverage
 from app.config import get_settings
 from app.core.client_ip import client_ip
-from app.core.crawler import HttpFetcher, run_crawl
+from app.core.crawler import HttpFetcher, _embed_job, description_hash, run_crawl
+from app.core.llm import parse_json_content
+from app.core.post_draft import DESK_SOURCE, candidate_posting, clean_code, draft_posting, valid_code
+from app.core.clearance import map_phrase
 from app.core.detail_parser import DetailParse
 from app.core.extract import ExtractError, extract_text
 from app.core.labor import categories_for_question, labor_categories
@@ -365,6 +368,196 @@ def list_jobs(session: Session = Depends(require_desk)):
         },
         "jobs": [_job_with_submissions(session, job) for job in jobs],
     }
+
+
+class JobHighlightsIn(BaseModel):
+    skills: dict[str, str] = Field(default_factory=dict)
+
+
+@router.post("/jobs/highlights")
+def job_highlights(body: JobHighlightsIn, session: Session = Depends(require_desk)):
+    from app.admin.find import canonical_skill
+    from app.admin.highlights import highlight_open_jobs
+    from app.desk_settings import read_job_match_min_pct, read_job_match_top
+
+    if len(body.skills) > 200:
+        raise HTTPException(status_code=400, detail="Too many must-have skills.")
+    cleaned: dict[str, str] = {}
+    for code, raw in body.skills.items():
+        text = (raw or "").strip()
+        if not text:
+            continue
+        try:
+            cleaned[code.strip()] = canonical_skill(text)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+    top = read_job_match_top(session)
+    minimum = read_job_match_min_pct(session)
+    return {
+        "top": top,
+        "min_pct": minimum,
+        "jobs": highlight_open_jobs(session, top=top, min_pct=minimum / 100, skills=cleaned),
+    }
+
+
+class JobDraftIn(BaseModel):
+    text: str = Field(min_length=1, max_length=50_000)
+
+
+class JobPostIn(BaseModel):
+    requisition_code: str
+    title: str
+    location: str = ""
+    description: str
+    mandatory: list[str]
+    desired: list[str] = Field(default_factory=list)
+    clearance_required: str | None = None
+    polygraph_required: str | None = None
+    funding: str = "funded"
+
+
+_DRAFT_SYSTEM = """You split a job note into a posting. Return JSON only with keys
+requisition_code, title, location, description, mandatory, desired.
+mandatory and desired are arrays of requirement lines copied from the note, one requirement per item.
+description is the role narrative and does not repeat those lines.
+Do not invent skills, a city, a clearance, or a job code. Use an empty list or null when the note does not say.
+"""
+
+
+@router.post("/jobs/draft")
+def draft_job(body: JobDraftIn, request: Request, session: Session = Depends(admin_only("edit_jobs"))):
+    """Read a pasted note. Nothing is saved."""
+    try:
+        draft = draft_posting(body.text)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not draft["mandatory"]:
+        filled = _draft_from_model(body.text, request.app.state.llm)
+        if filled is not None:
+            for key in ("requisition_code", "title", "location", "description"):
+                if not draft.get(key) and filled.get(key):
+                    draft[key] = filled[key]
+            draft["mandatory"] = filled["mandatory"]
+            draft["desired"] = filled["desired"] or draft["desired"]
+            draft["notes"] = list(draft["notes"]) + ["The skill lines were read from the note. Change any line before posting."]
+    return draft
+
+
+@router.post("/jobs")
+def post_job(body: JobPostIn, request: Request, session: Session = Depends(admin_only("edit_jobs"))):
+    """Save a job the recruiter has already reviewed."""
+    code = clean_code(body.requisition_code)
+    title = " ".join((body.title or "").split())
+    location = " ".join((body.location or "").split())
+    description = redact_ssn((body.description or "").strip())
+    mandatory = _posting_lines_in(body.mandatory, 60)
+    desired = _posting_lines_in(body.desired, 40)
+    if not valid_code(code):
+        raise HTTPException(status_code=400, detail="Enter a job code that contains a letter and a number, such as MOON 234-01.")
+    if len(title) < 2:
+        raise HTTPException(status_code=400, detail="Enter the job title.")
+    if len(description) < 20:
+        raise HTTPException(status_code=400, detail="The job description needs a sentence about the role.")
+    if not mandatory:
+        raise HTTPException(status_code=400, detail="Add at least one mandatory skill.")
+    if body.funding not in {"funded", "proposed"}:
+        raise HTTPException(status_code=400, detail="Funding is funded or proposed.")
+    existing = session.scalar(select(Job).where(Job.requisition_code == code))
+    if existing is not None:
+        raise HTTPException(status_code=409, detail=f"{code} is already on the desk. Open that job to change it.")
+    forgotten = session.get(RemovedJob, code)
+    if forgotten is not None:
+        session.delete(forgotten)
+    public = candidate_posting(description, mandatory, desired)
+    job = Job(
+        requisition_code=code,
+        title=title,
+        location=location or None,
+        funding=body.funding,
+        status="open",
+        source_line=DESK_SOURCE,
+        description_text=description,
+        description_source="admin",
+        description_hash=description_hash(description),
+        careers_description_text=public,
+        careers_description_hash=description_hash(public),
+        must_have_skills=skills_from_quotes(mandatory),
+        nice_to_have_skills=skills_from_quotes(desired),
+        skill_quotes={"must": mandatory, "nice": desired},
+        clearance_required=_level(body.clearance_required, "clearance"),
+        polygraph_required=_level(body.polygraph_required, "polygraph"),
+        summary=" ".join(description.split()[:80]),
+        needs_review=False,
+    )
+    session.add(job)
+    session.flush()
+    try:
+        _embed_job(session, job, request.app.state.embedder)
+    except Exception:
+        logger.exception("embedding a posted job failed for %s", code)
+    _audit(session, "job_post", job.id, "ok")
+    session.commit()
+    return _job_out(job)
+
+
+def _posting_lines_in(lines: list[str], limit: int) -> list[str]:
+    cleaned: list[str] = []
+    seen: set[str] = set()
+    for raw in lines:
+        text = redact_ssn(" ".join(str(raw).split()))
+        key = text.lower()
+        if len(text) < 3 or key in seen:
+            continue
+        if len(text) > 500:
+            raise HTTPException(status_code=400, detail="A skill line is too long. Keep each requirement on its own line.")
+        seen.add(key)
+        cleaned.append(text)
+        if len(cleaned) > limit:
+            raise HTTPException(status_code=400, detail="Too many skill lines.")
+    return cleaned
+
+
+def _level(value: str | None, kind: str) -> str | None:
+    text = (value or "").strip()
+    if not text:
+        return None
+    if text in {"none", "public_trust", "secret", "ts", "ts_sci", "ci", "full_scope"}:
+        return text
+    return map_phrase(text, kind)
+
+
+def _draft_from_model(text: str, llm) -> dict | None:
+    try:
+        raw = llm.complete(system=_DRAFT_SYSTEM, user=text[:12_000], temperature=0.0, json_mode=True)
+        data = parse_json_content(raw)
+    except Exception:
+        return None
+    if not isinstance(data, dict):
+        return None
+    mandatory = [line for line in _model_lines(data.get("mandatory")) if _copied(line, text)]
+    desired = [line for line in _model_lines(data.get("desired")) if _copied(line, text)]
+    if not mandatory:
+        return None
+    return {
+        "requisition_code": clean_code(str(data.get("requisition_code") or "")) if valid_code(str(data.get("requisition_code") or "")) else "",
+        "title": " ".join(str(data.get("title") or "").split())[:160],
+        "location": " ".join(str(data.get("location") or "").split())[:120],
+        "description": " ".join(str(data.get("description") or "").split()),
+        "mandatory": mandatory[:60],
+        "desired": desired[:40],
+    }
+
+
+def _model_lines(value) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    return [" ".join(str(item).split()) for item in value if str(item).strip()]
+
+
+def _copied(line: str, source: str) -> bool:
+    phrase = " ".join(line.split()).lower()
+    haystack = " ".join(source.split()).lower()
+    return len(phrase) >= 8 and phrase in haystack
 
 
 @router.get("/jobs/{code}")
