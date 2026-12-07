@@ -77,6 +77,25 @@ export function candidateJobUrl(code: string): string {
   return `${candidateBase()}/jobs?job=${encodeURIComponent(code)}`;
 }
 
+/** Visible text of a link a candidate can open. The address behind it is the public careers page. */
+export function candidateLinkLabel(job: {
+  requisition_code: string;
+  title: string | null;
+  location: string | null;
+}): string {
+  return [job.requisition_code, job.title?.trim(), job.location?.trim()].filter((part): part is string => Boolean(part)).join(" - ");
+}
+
+export async function copyCandidateJobLink(job: {
+  requisition_code: string;
+  title: string | null;
+  location: string | null;
+}): Promise<void> {
+  const label = candidateLinkLabel(job);
+  const href = candidateJobUrl(job.requisition_code);
+  await copyRich(`${label}\n${href}`, `<a href="${escapeHtml(href)}">${escapeHtml(label)}</a>`);
+}
+
 export function escapeHtml(value: string): string {
   return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }

@@ -33,6 +33,31 @@ def test_miles_of_a_place_sets_the_radius_without_the_word_within():
     assert parsed.fts == ""
 
 
+def test_a_state_name_after_the_city_is_not_a_keyword():
+    mclean = Location("McLean, VA", ("mclean", "mclean va", "mclean, va"), 38.93, -77.17)
+    parsed = parse_query(
+        "find me all the jobs that require Python and AWS and they are in McLean Virginia",
+        [],
+        (mclean,),
+    )
+    assert parsed.city == "McLean, VA"
+    assert "Python" in parsed.phrases
+    assert "AWS" in parsed.phrases
+    assert parsed.required_only is True
+    assert parsed.fts == ""
+    assert parsed.state is None
+
+
+def test_a_state_without_a_city_filters_that_state():
+    parsed = parse_query("jobs in Virginia", [], ())
+    assert parsed.state == "VA"
+    assert parsed.city is None
+    assert parsed.fts == ""
+    west = parse_query("jobs in West Virginia", [], ())
+    assert west.state == "WV"
+    assert west.fts == ""
+
+
 def test_city_and_tool_typos_still_filter():
     chantilly = Location("Chantilly, VA", ("chantilly", "chantilly va"), 38.89, -77.43)
     city = parse_query("jobs in Chantily", [], (chantilly,))

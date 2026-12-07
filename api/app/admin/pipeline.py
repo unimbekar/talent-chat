@@ -284,6 +284,11 @@ def _detail(row: Submission) -> dict:
     payload["burden"] = _burden_out(row) if _sees_burden(row) else None
     payload["flow"] = FLOW
     payload["exits"] = EXITS
+    bound = object_session(row)
+    if bound is not None:
+        from app.admin.tags import stamp_submission_cards
+
+        stamp_submission_cards(bound, [payload], [row])
     return payload
 
 
@@ -411,6 +416,7 @@ def list_submissions(
     code: str | None,
     candidate_id: uuid.UUID | None,
     q: str,
+    tags: list[str] | None = None,
 ) -> list[Submission]:
     if stage:
         _stage(stage)
@@ -430,14 +436,21 @@ def list_submissions(
     term = q.strip()
     if term:
         pattern = f"%{term.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')}%"
-        stmt = stmt.where(
-            or_(
-                Candidate.full_name.ilike(pattern, escape="\\"),
-                Candidate.email.ilike(pattern, escape="\\"),
-                Job.requisition_code.ilike(pattern, escape="\\"),
-                Job.title.ilike(pattern, escape="\\"),
-            )
-        )
+        clauses = [
+            Candidate.full_name.ilike(pattern, escape="\\"),
+            Candidate.email.ilike(pattern, escape="\\"),
+            Job.requisition_code.ilike(pattern, escape="\\"),
+            Job.title.ilike(pattern, escape="\\"),
+        ]
+        if is_admin(session):
+            from app.admin.tags import candidate_name_match, job_name_match
+
+            clauses.extend([candidate_name_match(pattern), job_name_match(pattern)])
+        stmt = stmt.where(or_(*clauses))
+    if tags:
+        from app.admin.tags import submission_tag_clause
+
+        stmt = stmt.where(submission_tag_clause(session, tags))
     return list(session.scalars(stmt.order_by(Submission.updated_at.desc(), Submission.created_at.desc())).all())
 
 
@@ -531,6 +544,14 @@ def remove_candidate_comment(session: Session, candidate_id: uuid.UUID, comment_
     session.commit()
 
 
+def _submission_cards(session: Session, rows: list[Submission]) -> list[dict]:
+    from app.admin.tags import stamp_submission_cards
+
+    cards = [_card(row) for row in rows]
+    stamp_submission_cards(session, cards, rows)
+    return cards
+
+
 def _pipeline_payload(session: Session, rows: list[Submission]) -> dict:
     counts = counts_by_stage(session)
     active = sum(total for key, total in counts.items() if key not in CLOSED_STAGES)
@@ -540,7 +561,7 @@ def _pipeline_payload(session: Session, rows: list[Submission]) -> dict:
         "exits": EXITS,
         "active": active,
         "total": sum(counts.values()),
-        "submissions": [_card(row) for row in rows],
+        "submissions": _submission_cards(session, rows),
     }
 
 
@@ -552,7 +573,11 @@ def pipeline(
     code: str = "",
     candidate_id: uuid.UUID | None = None,
     q: str = "",
+    tag: str = "",
 ):
+    from app.admin.tags import guard_tag
+
+    chosen = guard_tag(session, tag)
     rows = list_submissions(
         session,
         stage=stage or None,
@@ -560,6 +585,7 @@ def pipeline(
         code=code or None,
         candidate_id=candidate_id,
         q=q,
+        tags=[chosen] if chosen else None,
     )
     return _pipeline_payload(session, rows)
 
@@ -636,8 +662,10 @@ def job_submissions(code: str, session: Session = Depends(require_desk)):
     job = session.scalar(select(Job).where(Job.requisition_code == code))
     if job is None:
         _fail(404, "Job not found.")
+    from app.admin.tags import with_job_tags
+
     rows = list_submissions(session, stage=None, scope="all", code=code, candidate_id=None, q="")
-    return {"job": _job_brief(job), "submissions": [_card(row) for row in rows]}
+    return {"job": with_job_tags(session, _job_brief(job), job.id), "submissions": _submission_cards(session, rows)}
 
 
 @router.get("/resumes/{candidate_id}/submissions")
@@ -645,10 +673,12 @@ def candidate_submissions(candidate_id: uuid.UUID, session: Session = Depends(re
     candidate = session.get(Candidate, candidate_id)
     if candidate is None:
         _fail(404, "That candidate is not on file.")
+    from app.admin.tags import with_candidate_tags
+
     rows = list_submissions(session, stage=None, scope="all", code=None, candidate_id=candidate_id, q="")
     return {
-        "candidate": _candidate_brief(candidate),
-        "submissions": [_card(row) for row in rows],
+        "candidate": with_candidate_tags(session, _candidate_brief(candidate), candidate.id),
+        "submissions": _submission_cards(session, rows),
     }
 
 

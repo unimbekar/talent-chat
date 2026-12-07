@@ -5,7 +5,9 @@ import Link from "next/link";
 import { Check, Download, ExternalLink, X } from "lucide-react";
 
 import { CandidateActions } from "@/components/candidate-actions";
-import { ComposeMail } from "@/components/compose-email";
+import { CopyJobLink } from "@/components/copy-job-link";
+import { TagChips } from "@/components/tags";
+import { ComposeMail, ComposeManagerMail } from "@/components/compose-email";
 import { copyText } from "@/components/candidate-mail";
 import { SectionBody } from "@/components/knowledge/section-view";
 import { StageBadge } from "@/components/stage-badge";
@@ -108,6 +110,7 @@ function CandidatesBlock({ block, jobCode }: { block: Extract<Block, { type: "ca
                 <Link href={`/admin/candidates/${row.id}`} className="truncate text-sm font-medium text-ink hover:text-pine hover:underline">
                   {row.name}
                 </Link>
+                <TagChips tags={row.tags} />
                 {row.clearance && <span className="shrink-0 rounded bg-pine/10 px-1.5 text-[10px] font-semibold uppercase tracking-wide text-pine-deep">{row.clearance}</span>}
                 <span className="ml-auto shrink-0 text-[11px] text-ink/50">{row.location || "No location"}</span>
               </div>
@@ -147,6 +150,7 @@ function RankedBlock({ block }: { block: Extract<Block, { type: "ranked" }> }) {
       actions={
         <>
           <CopyEmails rows={block.rows} />
+          <CopyJobLink dense code={block.code} title={block.job_title} location={block.location} />
           <IconAction
             label="Download CSV"
             onClick={() =>
@@ -176,6 +180,7 @@ function RankedBlock({ block }: { block: Extract<Block, { type: "ranked" }> }) {
                   <Link href={`/admin/candidates/${row.id}`} className="block truncate text-sm font-medium text-ink hover:text-pine hover:underline">
                     {row.name}
                   </Link>
+                  <TagChips tags={row.tags} />
                   <p className="truncate text-[11px] text-ink/50">
                     {row.location || "No location"} · mandatory {row.mandatory} · desired {row.desired}
                   </p>
@@ -207,6 +212,8 @@ function JobsBlock({ block }: { block: Extract<Block, { type: "jobs" }> }) {
                   {row.code}
                 </Link>
                 <span className="truncate text-sm text-ink">{row.title}</span>
+                <TagChips tags={row.tags} />
+                <CopyJobLink dense code={row.code} title={row.title} location={row.location} />
                 {row.posting_url && (
                   <a href={row.posting_url} target="_blank" rel="noopener noreferrer" title="Posting" className="ml-auto shrink-0 text-ink/40 hover:text-pine">
                     <ExternalLink className="size-3.5" />
@@ -242,6 +249,7 @@ function SubmissionsBlock({ block }: { block: Extract<Block, { type: "submission
                 <Link href={`/admin/submissions/${row.id}`} className="block truncate text-sm font-medium text-ink hover:text-pine hover:underline">
                   {row.candidate}
                 </Link>
+                <TagChips tags={row.tags} />
                 <p className="truncate text-[11px] text-ink/55">
                   <Link href={`/admin/jobs/${row.code}`} className="font-mono text-pine hover:underline">
                     {row.code}
@@ -249,6 +257,7 @@ function SubmissionsBlock({ block }: { block: Extract<Block, { type: "submission
                   {row.title}
                   {row.salary_usd ? ` · ${money(row.salary_usd)}` : ""}
                 </p>
+                <CopyJobLink dense code={row.code} title={row.title} location={row.location} />
               </div>
               <StageBadge stage={row.stage_key} label={row.stage} />
               <Link href={reviewHref(row.code, row.candidate_id)} className="shrink-0 text-[11px] font-medium text-pine hover:underline">
@@ -265,6 +274,11 @@ function SubmissionsBlock({ block }: { block: Extract<Block, { type: "submission
                   mandatory_pct: null,
                   meets_bar: false,
                 }}
+                job={{ requisition_code: row.code, title: row.title, location: null }}
+              />
+              <ComposeManagerMail
+                className="shrink-0 text-[11px] font-medium text-pine hover:underline"
+                person={{ id: row.candidate_id, full_name: row.candidate }}
                 job={{ requisition_code: row.code, title: row.title, location: null }}
               />
             </li>
@@ -339,6 +353,7 @@ function FitBlock({ block }: { block: Extract<Block, { type: "fit" }> }) {
     >
       <div className="space-y-2 px-3 py-2.5">
         <CandidateActions id={fit.candidate_id} job={fit.code} />
+        <CopyJobLink dense code={fit.code} title={fit.title} location={fit.location} />
         <div className="flex items-center gap-2">
           <span className={`rounded-md border px-2 py-0.5 text-sm font-semibold tabular-nums ${pctTone(fit.mandatory_pct, fit.meets_bar)}`}>
             {fit.mandatory_pct == null ? "–" : `${fit.mandatory_pct}%`}
@@ -410,6 +425,7 @@ function ProfileBlock({ block }: { block: Extract<Block, { type: "profile" }> })
                       {job.code}
                       {job.mandatory_pct != null ? ` ${Math.round(job.mandatory_pct * 100)}%` : ""}
                     </Link>
+                    <CopyJobLink dense code={job.code} title={job.title} location={job.location} />
                     <ComposeMail
                       className="text-[11px] font-medium text-pine hover:underline"
                       person={{
@@ -421,6 +437,11 @@ function ProfileBlock({ block }: { block: Extract<Block, { type: "profile" }> })
                       }}
                       job={{ requisition_code: job.code, title: job.title || null, location: job.location || null }}
                     />
+                    <ComposeManagerMail
+                      className="text-[11px] font-medium text-pine hover:underline"
+                      person={{ id: c.id, full_name: c.name || null, location: c.location || null }}
+                      job={{ requisition_code: job.code, title: job.title || null, location: job.location || null }}
+                    />
                   </span>
                 ))}
               </span>
@@ -429,10 +450,13 @@ function ProfileBlock({ block }: { block: Extract<Block, { type: "profile" }> })
         />
         <Fact
           label="Submitted"
-          value={(c.submissions || []).map((row: any) => (
-            <Link key={row.id} href={`/admin/submissions/${row.id}`} className="mr-2 text-pine hover:underline">
-              {row.code} ({row.stage})
-            </Link>
+          value={(c.submissions || []).map((row: { id: string; code: string; title?: string | null; location?: string | null; stage: string }) => (
+            <span key={row.id} className="mr-2 inline-flex items-center gap-2">
+              <Link href={`/admin/submissions/${row.id}`} className="text-pine hover:underline">
+                {row.code} ({row.stage})
+              </Link>
+              <CopyJobLink dense code={row.code} title={row.title} location={row.location} />
+            </span>
           ))}
         />
       </dl>
@@ -455,6 +479,7 @@ function JobBlock({ block }: { block: Extract<Block, { type: "job" }> }) {
           <Link href={`/admin/jobs/${job.code}`} className="text-[11px] font-medium text-pine hover:underline">
             Open
           </Link>
+          <CopyJobLink dense code={job.code} title={job.title} location={job.location} />
         </>
       }
     >
@@ -483,9 +508,12 @@ function SubmissionBlock({ block }: { block: Extract<Block, { type: "submission"
     <Shell
       title={`${s.candidate} · ${s.code}`}
       actions={
-        <Link href={`/admin/submissions/${s.id}`} className="text-[11px] font-medium text-pine hover:underline">
-          Open
-        </Link>
+        <>
+          <Link href={`/admin/submissions/${s.id}`} className="text-[11px] font-medium text-pine hover:underline">
+            Open
+          </Link>
+          <CopyJobLink dense code={s.code} title={s.title} location={s.location} />
+        </>
       }
     >
       <dl className="space-y-1 px-3 py-2.5">

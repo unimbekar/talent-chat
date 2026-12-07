@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { ArrowDownRight, ArrowUpRight, ExternalLink, RefreshCw } from "lucide-react";
 
 import { Bars } from "@/components/report-charts";
+import { CopyJobLink } from "@/components/copy-job-link";
 import { Donut, TONES, type Tone, TrendChart, VisitorFunnel } from "@/components/visitor-charts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -322,6 +323,7 @@ export default function VisitorsPage() {
                           <Link href={`/admin/jobs/${encodeURIComponent(item.code)}`} className="min-w-0 truncate hover:text-pine-deep hover:underline">
                             <span className="font-mono text-xs text-pine">{item.code}</span> {item.title}
                           </Link>
+                          <CopyJobLink dense code={item.code} title={item.title} location={item.location} />
                           <span className="shrink-0 tabular-nums text-ink/60">
                             {count(item.views)}
                             {item.applying ? ` · ${count(item.applying)} applying` : ""}

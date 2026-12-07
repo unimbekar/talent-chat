@@ -35,7 +35,7 @@ export type VisitorReport = {
   days: VisitorDay[];
   funnel: Counted[];
   pages: { key: string; label: string; views: number; visitors: number }[];
-  postings: { code: string; title: string; views: number; visitors: number; applying: number }[];
+  postings: { code: string; title: string; location?: string | null; views: number; visitors: number; applying: number }[];
   sources: Counted[];
   devices: Counted[];
   places: { label: string; count: number }[];

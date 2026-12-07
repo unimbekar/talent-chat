@@ -88,7 +88,8 @@ class JobEdit(BaseModel):
 
 
 class AskIn(BaseModel):
-    message: str
+    message: str = ""
+    tag: str = ""
 
 
 class SkillNeedIn(BaseModel):
@@ -98,6 +99,7 @@ class SkillNeedIn(BaseModel):
 
 class SkillSearchIn(BaseModel):
     skills: list[SkillNeedIn] = Field(min_length=1, max_length=12)
+    tag: str = ""
 
 
 class ConfirmIn(BaseModel):
@@ -391,12 +393,17 @@ def job_highlights(body: JobHighlightsIn, session: Session = Depends(require_des
             cleaned[code.strip()] = canonical_skill(text)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+    from app.admin.tags import attach_candidate_tags
+
     top = read_job_match_top(session)
     minimum = read_job_match_min_pct(session)
+    jobs = highlight_open_jobs(session, min_pct=minimum / 100, skills=cleaned)
+    for job in jobs:
+        attach_candidate_tags(session, job["matches"])
     return {
         "top": top,
         "min_pct": minimum,
-        "jobs": highlight_open_jobs(session, top=top, min_pct=minimum / 100, skills=cleaned),
+        "jobs": jobs,
     }
 
 
@@ -497,7 +504,7 @@ def post_job(body: JobPostIn, request: Request, session: Session = Depends(admin
         logger.exception("embedding a posted job failed for %s", code)
     _audit(session, "job_post", job.id, "ok")
     session.commit()
-    return _job_out(job)
+    return _job_body(session, job)
 
 
 def _posting_lines_in(lines: list[str], limit: int) -> list[str]:
@@ -565,7 +572,7 @@ def get_job(code: str, session: Session = Depends(require_desk)):
     job = session.scalar(select(Job).where(Job.requisition_code == code))
     if job is None:
         raise HTTPException(status_code=404, detail="Job not found.")
-    return _job_out(job)
+    return _job_body(session, job)
 
 
 class LinkedInLeadIn(BaseModel):
@@ -693,6 +700,9 @@ def job_candidates(code: str, session: Session = Depends(require_desk)):
         reverse=True,
     )
     ranked = [item for item in ranked if item["mandatory_pct"] is not None and item["mandatory_pct"] >= 0.5]
+    from app.admin.tags import attach_candidate_tags
+
+    attach_candidate_tags(session, ranked)
     return {"candidates": ranked}
 
 
@@ -712,7 +722,7 @@ def close_job(code: str, body: CloseJobIn, session: Session = Depends(admin_only
     job.close_note = note
     job.closed_manually = True
     session.commit()
-    return _job_out(job)
+    return _job_body(session, job)
 
 
 @router.post("/jobs/{code}/reopen")
@@ -725,7 +735,7 @@ def reopen_job(code: str, session: Session = Depends(admin_only("edit_jobs"))):
     job.close_note = None
     job.archived_at = None
     session.commit()
-    return _job_out(job)
+    return _job_body(session, job)
 
 
 @router.post("/jobs/{code}/archive")
@@ -739,7 +749,7 @@ def archive_job(code: str, session: Session = Depends(admin_only("edit_jobs"))):
         job.archived_at = datetime.now(timezone.utc)
         job.closed_manually = True
     session.commit()
-    return _job_out(job)
+    return _job_body(session, job)
 
 
 @router.post("/jobs/{code}/unarchive")
@@ -751,7 +761,7 @@ def unarchive_job(code: str, session: Session = Depends(admin_only("edit_jobs"))
     if job.status != "closed":
         job.status = "closed"
     session.commit()
-    return _job_out(job)
+    return _job_body(session, job)
 
 
 @router.delete("/jobs/{code}")
@@ -798,7 +808,7 @@ def _review_one(job, candidate) -> dict:
     )
     by_line = {item["line"]: item for item in annotate(text, list(mandatory["matched"]) + list(desired["matched"]))}
     mandatory_pct = mandatory["pct"]
-    return {
+    payload = {
         "job": {"requisition_code": job.requisition_code, "title": job.title, "location": job.location},
         "candidate": {
             "id": str(candidate.id),
@@ -825,6 +835,15 @@ def _review_one(job, candidate) -> dict:
         "mandatory_experience": [by_line[line] for line in mandatory["matched"] if line in by_line],
         "desired_experience": [by_line[line] for line in desired["matched"] if line in by_line],
     }
+    from sqlalchemy.orm import object_session
+
+    bound = object_session(job)
+    if bound is not None:
+        from app.admin.tags import with_candidate_tags, with_job_tags
+
+        with_job_tags(bound, payload["job"], job.id)
+        with_candidate_tags(bound, payload["candidate"], candidate.id)
+    return payload
 
 
 def _review_rank(row: dict) -> tuple:
@@ -960,7 +979,7 @@ def edit_job(
             request.app.state.llm,
             request.app.state.embedder,
         )
-    return _job_out(job)
+    return _job_body(session, job)
 
 
 @router.post("/jobs/{code}/description")
@@ -997,7 +1016,7 @@ async def upload_description(
         request.app.state.llm,
         request.app.state.embedder,
     )
-    return _job_out(job)
+    return _job_body(session, job)
 
 
 @router.post("/synonyms")
@@ -1071,7 +1090,7 @@ def _store_resume(
     session.flush()
     _audit(session, "resume_upload", candidate.id, "accepted")
     session.commit()
-    return {"already_ingested": False, "candidate": _candidate_out(candidate)}
+    return {"already_ingested": False, "candidate": _candidate_body(session, candidate)}
 
 
 @router.post("/resumes")
@@ -1236,7 +1255,7 @@ def confirm_resume(
     _audit(session, "resume_confirm", candidate.id, "ok")
     session.commit()
     return {
-        "candidate": _candidate_out(candidate),
+        "candidate": _candidate_body(session, candidate),
         "matches": [_match_out(session, row, body.required_skills) for row in matches],
     }
 
@@ -1257,26 +1276,35 @@ def list_resumes(
     session: Session = Depends(require_desk),
     q: str = "",
     category: str = "",
+    tag: str = "",
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=25, ge=1, le=200),
 ):
+    from app.admin.access import is_admin
+    from app.admin.tags import guard_tag, tag_filter
     from app.models import Candidate
 
+    chosen = guard_tag(session, tag)
     stmt = select(Candidate)
     term = q.strip()
     if term:
         pattern = f"%{term.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')}%"
-        stmt = stmt.where(
-            or_(
-                Candidate.full_name.ilike(pattern, escape="\\"),
-                Candidate.email.ilike(pattern, escape="\\"),
-                Candidate.original_filename.ilike(pattern, escape="\\"),
-                Candidate.location.ilike(pattern, escape="\\"),
-                cast(Candidate.skills, String).ilike(pattern, escape="\\"),
-                cast(Candidate.titles, String).ilike(pattern, escape="\\"),
-                Candidate.redacted_text.ilike(pattern, escape="\\"),
-            )
-        )
+        clauses = [
+            Candidate.full_name.ilike(pattern, escape="\\"),
+            Candidate.email.ilike(pattern, escape="\\"),
+            Candidate.original_filename.ilike(pattern, escape="\\"),
+            Candidate.location.ilike(pattern, escape="\\"),
+            cast(Candidate.skills, String).ilike(pattern, escape="\\"),
+            cast(Candidate.titles, String).ilike(pattern, escape="\\"),
+            Candidate.redacted_text.ilike(pattern, escape="\\"),
+        ]
+        if is_admin(session):
+            from app.admin.tags import candidate_name_match
+
+            clauses.append(candidate_name_match(pattern))
+        stmt = stmt.where(or_(*clauses))
+    if chosen:
+        stmt = stmt.where(tag_filter(session, "candidate", [chosen]))
     labels = categories_for_question(category) if category.strip() else []
     if labels:
         stmt = stmt.where(or_(*(cast(Candidate.titles, String).ilike(f"%{label}%") for label in labels)))
@@ -1286,25 +1314,29 @@ def list_resumes(
         .offset((page - 1) * page_size)
         .limit(page_size)
     ).all()
+    from app.admin.tags import attach_candidate_tags
+
+    candidates = [
+        {
+            "id": str(row.id),
+            "full_name": _person_name(row),
+            "email": row.email,
+            "location": row.location,
+            "original_filename": row.original_filename,
+            "has_file": bool(row.original_path),
+            "status": row.status,
+            "titles": list(row.titles or []),
+            "skills": [
+                item.get("name")
+                for item in (row.skills or [])
+                if isinstance(item, dict) and item.get("name")
+            ][:6],
+        }
+        for row in rows
+    ]
+    attach_candidate_tags(session, candidates)
     return {
-        "candidates": [
-            {
-                "id": str(row.id),
-                "full_name": _person_name(row),
-                "email": row.email,
-                "location": row.location,
-                "original_filename": row.original_filename,
-                "has_file": bool(row.original_path),
-                "status": row.status,
-                "titles": list(row.titles or []),
-                "skills": [
-                    item.get("name")
-                    for item in (row.skills or [])
-                    if isinstance(item, dict) and item.get("name")
-                ][:6],
-            }
-            for row in rows
-        ],
+        "candidates": candidates,
         "total": total,
         "page": page,
         "page_size": page_size,
@@ -1330,8 +1362,12 @@ def all_candidate_emails(session: Session = Depends(require_desk)):
 @router.post("/candidates/ask")
 def ask_candidates(body: AskIn, request: Request, session: Session = Depends(require_desk)):
     """Answer a recruiter question such as 'ServiceNow people who live in Maryland.'"""
+    from app.admin.find import Filters, read_filters, run_filters
+    from app.admin.tags import guard_tag, tag_filter
+
     message = body.message.strip()
-    if not message:
+    chosen = guard_tag(session, body.tag)
+    if not message and not chosen:
         return {
             "answer": "Ask for a skill, a role, or a state, such as ServiceNow in Maryland or Software Testers.",
             "categories": [],
@@ -1339,29 +1375,42 @@ def ask_candidates(body: AskIn, request: Request, session: Session = Depends(req
             "unknown_location": 0,
             "candidates": [],
         }
-    result = find_candidates(session, message, request.app.state.llm)
+    extra = [tag_filter(session, "candidate", [chosen])] if chosen else None
+    filters = read_filters(message, request.app.state.llm) if message else Filters()
+    result = run_filters(session, filters, message, extra)
     wanted = {name.lower() for name in result.filters.skills}
 
     def skill_names(row) -> list[str]:
         names = [item.get("name") for item in (row.skills or []) if isinstance(item, dict) and item.get("name")]
         return sorted(names, key=lambda name: name.lower() not in wanted)[:6]
 
+    from app.admin.tags import attach_candidate_tags
+
+    answer = describe(result)
+    if chosen and not message:
+        count = len(result.rows)
+        people = "person" if count == 1 else "people"
+        answer = f"{count} {people} tagged {chosen}."
+    elif chosen:
+        answer = answer.rstrip(".") + f", tagged {chosen}."
+    candidates = [
+        {
+            "id": str(row.id),
+            "full_name": _person_name(row),
+            "email": row.email,
+            "location": row.location,
+            "titles": list(row.titles or []),
+            "skills": skill_names(row),
+        }
+        for row in result.rows
+    ]
+    attach_candidate_tags(session, candidates)
     return {
-        "answer": describe(result),
+        "answer": answer,
         "categories": result.filters.categories,
         "filters": None if result.fallback else result.filters.as_dict(),
         "unknown_location": result.unknown_location,
-        "candidates": [
-            {
-                "id": str(row.id),
-                "full_name": _person_name(row),
-                "email": row.email,
-                "location": row.location,
-                "titles": list(row.titles or []),
-                "skills": skill_names(row),
-            }
-            for row in result.rows
-        ],
+        "candidates": candidates,
     }
 
 
@@ -1380,21 +1429,36 @@ def search_candidates_by_skills(body: SkillSearchIn, session: Session = Depends(
             needs.append((name, item.min_years))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    from app.admin.tags import guard_tag, ids_with_tags
+
     people, measured = search_by_skills(session, needs)
+    chosen = guard_tag(session, body.tag)
+    if chosen:
+        allowed = ids_with_tags(session, "candidate", [chosen])
+        paired = [(person, years) for person, years in zip(people, measured, strict=True) if person.id in allowed]
+        people = [person for person, _years in paired]
+        measured = [years for _person, years in paired]
+    from app.admin.tags import attach_candidate_tags
+
+    answer = describe_skill_search(needs, len(people))
+    if chosen:
+        answer = answer.rstrip(".") + f", tagged {chosen}."
+    candidates = [
+        {
+            "id": str(row.id),
+            "full_name": _person_name(row),
+            "email": row.email,
+            "location": row.location,
+            "titles": list(row.titles or []),
+            "skill_years": years,
+        }
+        for row, years in zip(people, measured, strict=True)
+    ]
+    attach_candidate_tags(session, candidates)
     return {
-        "answer": describe_skill_search(needs, len(people)),
+        "answer": answer,
         "skills": [{"name": name, "min_years": minimum} for name, minimum in needs],
-        "candidates": [
-            {
-                "id": str(row.id),
-                "full_name": _person_name(row),
-                "email": row.email,
-                "location": row.location,
-                "titles": list(row.titles or []),
-                "skill_years": years,
-            }
-            for row, years in zip(people, measured, strict=True)
-        ],
+        "candidates": candidates,
     }
 
 
@@ -1406,7 +1470,7 @@ def get_resume(candidate_id: uuid.UUID, session: Session = Depends(require_desk)
     matches = session.scalars(select(Match).where(Match.candidate_id == candidate.id)).all()
     payload = [_match_out(session, row) for row in matches]
     payload.sort(key=_coverage_sort, reverse=True)
-    return {"candidate": _candidate_out(candidate), "matches": payload}
+    return {"candidate": _candidate_body(session, candidate), "matches": payload}
 
 
 _RESUME_TYPES = {
@@ -1568,10 +1632,22 @@ def _pipeline_counts(session: Session) -> dict:
     }
 
 
+def _job_body(session: Session, job: Job) -> dict:
+    from app.admin.tags import with_job_tags
+
+    return with_job_tags(session, _job_out(job), job.id)
+
+
+def _candidate_body(session: Session, candidate) -> dict:
+    from app.admin.tags import with_candidate_tags
+
+    return with_candidate_tags(session, _candidate_out(candidate), candidate.id)
+
+
 def _job_with_submissions(session: Session, job: Job) -> dict:
     from app.models import Submission
 
-    payload = _job_out(job)
+    payload = _job_body(session, job)
     payload["submission_count"] = session.scalar(
         select(func.count()).select_from(Submission).where(Submission.job_id == job.id)
     ) or 0
@@ -1711,9 +1787,11 @@ def _stored_coverage(session: Session, row: Match, job: Job | None, required_ski
 
 
 def _match_out(session: Session, row: Match, required_skills: list[str] | None = None) -> dict:
+    from app.admin.tags import with_job_tags
+
     job = session.get(Job, row.job_id)
     coverage = _stored_coverage(session, row, job, required_skills or [])
-    return {
+    payload = {
         "requisition_code": None if job is None else job.requisition_code,
         "title": None if job is None else job.title,
         "location": None if job is None else job.location,
@@ -1731,3 +1809,6 @@ def _match_out(session: Session, row: Match, required_skills: list[str] | None =
         if job is not None and (job.description_text or "").strip()
         else "Full description not on file.",
     }
+    if job is not None:
+        with_job_tags(session, payload, job.id)
+    return payload

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import { CandidateMailBar, selectedEmails, shown } from "@/components/candidate-mail";
+import { TagEditor, TagSelect, useTagCatalog } from "@/components/tags";
 import { IngestProgress, IngestProgressView } from "@/components/ingest-progress";
 import { useCan } from "@/lib/desk";
 import { Button } from "@/components/ui/button";
@@ -21,6 +22,7 @@ type CandidateRow = {
   status: string;
   titles: string[];
   skills: string[];
+  tags?: string[];
 };
 
 type Page = {
@@ -50,6 +52,8 @@ export default function CandidatesPage() {
   const canDelete = useCan("delete");
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("");
+  const [tag, setTag] = useState("");
+  const catalog = useTagCatalog();
   const [copied, setCopied] = useState("");
   const [allEmails, setAllEmails] = useState("");
   const [allEmailCount, setAllEmailCount] = useState(0);
@@ -74,6 +78,7 @@ export default function CandidatesPage() {
         page: String(page),
         page_size: String(PAGE_SIZE),
       });
+      if (tag) params.set("tag", tag);
       fetch(`/api/admin/resumes?${params}`).then(async (response) => {
         if (response.status === 401) {
           router.push("/admin/login");
@@ -91,12 +96,12 @@ export default function CandidatesPage() {
       });
     }, 200);
     return () => window.clearTimeout(handle);
-  }, [query, category, page, router, progress?.done, progress?.finished, reloadKey]);
+  }, [query, category, tag, page, router, progress?.done, progress?.finished, reloadKey]);
 
   useEffect(() => {
     setSelected(new Set());
     setCopyNote("");
-  }, [query, category, page]);
+  }, [query, category, tag, page]);
 
   function copyText(value: string, label: string) {
     const area = document.createElement("textarea");
@@ -303,7 +308,7 @@ export default function CandidatesPage() {
       </section>
       )}
 
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <label className="text-sm">
           Search by name, skill, city, or file
           <Input
@@ -330,6 +335,15 @@ export default function CandidatesPage() {
             autoComplete="off"
           />
         </label>
+        <TagSelect
+          value={tag}
+          options={[...catalog, ...(screen?.candidates || []).flatMap((row) => row.tags || [])]}
+          onChange={(value) => {
+            setTag(value);
+            setPage(1);
+          }}
+          label="Prime or tag"
+        />
       </div>
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-3">
@@ -418,7 +432,7 @@ export default function CandidatesPage() {
 
       <div className="overflow-hidden panel">
         {screen && screen.candidates.length === 0 ? (
-          <p className="px-4 py-8 text-sm text-ink/70">{query ? "No candidate matches that search." : canIngest ? "Import the folder, or upload one résumé from Match." : "Upload a résumé from Match to add someone."}</p>
+          <p className="px-4 py-8 text-sm text-ink/70">{query || tag ? "No candidate matches that search." : canIngest ? "Import the folder, or upload one résumé from Match." : "Upload a résumé from Match to add someone."}</p>
         ) : (
           <ul className="divide-y divide-line">
             {(screen?.candidates || []).map((candidate) => (
@@ -449,6 +463,21 @@ export default function CandidatesPage() {
                     </p>
                     <p className="text-xs text-ink/80">Email: {shown(candidate.email)}</p>
                     <p className="text-xs text-ink/80">Location: {shown(candidate.location)}</p>
+                    <TagEditor
+                      kind="candidate"
+                      id={candidate.id}
+                      tags={candidate.tags || []}
+                      onChange={(tags) =>
+                        setScreen((current) =>
+                          current
+                            ? {
+                                ...current,
+                                candidates: current.candidates.map((row) => (row.id === candidate.id ? { ...row, tags } : row)),
+                              }
+                            : current,
+                        )
+                      }
+                    />
                     <p className="mt-1 flex gap-3 text-xs">
                       <Link href={`/admin/match?id=${candidate.id}`} className="text-pine hover:underline">
                         Edit

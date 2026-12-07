@@ -3,7 +3,7 @@
 import { FormEvent, useState } from "react";
 import Link from "next/link";
 
-import { ComposeMail } from "@/components/compose-email";
+import { ComposeMail, ComposeManagerMail } from "@/components/compose-email";
 import { resumeUpdateHref, reviewHref } from "@/lib/pipeline";
 
 export function CandidateActions({ id, job }: { id: string; job?: string }) {
@@ -61,6 +61,13 @@ export function CandidateActions({ id, job }: { id: string; job?: string }) {
         <ComposeMail
           className="font-medium text-pine hover:underline"
           person={{ id, full_name: null, mandatory_pct: null, meets_bar: false }}
+          job={{ requisition_code: (job || code).trim(), title: null, location: null }}
+        />
+      )}
+      {(job || (phase === "sent" && code.trim())) && (
+        <ComposeManagerMail
+          className="font-medium text-pine hover:underline"
+          person={{ id, full_name: null }}
           job={{ requisition_code: (job || code).trim(), title: null, location: null }}
         />
       )}

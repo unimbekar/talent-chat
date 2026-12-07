@@ -27,6 +27,7 @@ CAPABILITIES = {
     "team": "manage desk accounts",
     "visitors": "see careers-site visitor numbers",
     "chat": "chat with the model",
+    "tags": "tag jobs and candidates",
 }
 
 

@@ -5,13 +5,22 @@ import { useRouter } from "next/navigation";
 import { Briefcase, Route, Search, Sparkles, User } from "lucide-react";
 
 import { askAssistant } from "@/lib/assistant";
+import { CopyJobLink } from "@/components/copy-job-link";
 
-type Hit = { key: string; group: string; title: string; detail: string; href?: string; ask?: string };
+type Hit = {
+  key: string;
+  group: string;
+  title: string;
+  detail: string;
+  href?: string;
+  ask?: string;
+  job?: { code: string; title: string | null; location: string | null };
+};
 
 type SearchResponse = {
-  jobs: { code: string; title: string | null; location: string | null; status: string; href: string }[];
-  candidates: { id: string; name: string | null; email: string | null; location: string | null; title: string | null; href: string }[];
-  submissions: { id: string; candidate: string | null; code: string; title: string | null; stage: string; href: string }[];
+  jobs: { code: string; title: string | null; location: string | null; status: string; href: string; tags?: string[] }[];
+  candidates: { id: string; name: string | null; email: string | null; location: string | null; title: string | null; href: string; tags?: string[] }[];
+  submissions: { id: string; candidate: string | null; code: string; title: string | null; location?: string | null; stage: string; href: string }[];
 };
 
 const ICONS: Record<string, typeof Search> = { Jobs: Briefcase, Candidates: User, Submissions: Route, Assistant: Sparkles };
@@ -70,13 +79,13 @@ export function QuickSearch() {
   const hits = useMemo<Hit[]>(() => {
     const out: Hit[] = [];
     for (const job of data?.jobs || []) {
-      out.push({ key: `j${job.code}`, group: "Jobs", title: `${job.code} · ${job.title || ""}`, detail: [job.location, job.status !== "open" ? job.status : ""].filter(Boolean).join(" · "), href: job.href });
+      out.push({ key: `j${job.code}`, group: "Jobs", title: `${job.code} · ${job.title || ""}`, detail: [job.location, job.status !== "open" ? job.status : "", ...(job.tags || [])].filter(Boolean).join(" · "), href: job.href, job: { code: job.code, title: job.title, location: job.location } });
     }
     for (const person of data?.candidates || []) {
-      out.push({ key: `c${person.id}`, group: "Candidates", title: person.name || "Unnamed résumé", detail: [person.title, person.location, person.email].filter(Boolean).join(" · "), href: person.href });
+      out.push({ key: `c${person.id}`, group: "Candidates", title: person.name || "Unnamed résumé", detail: [person.title, person.location, person.email, ...(person.tags || [])].filter(Boolean).join(" · "), href: person.href });
     }
     for (const row of data?.submissions || []) {
-      out.push({ key: `s${row.id}`, group: "Submissions", title: `${row.candidate || "Candidate"} → ${row.code}`, detail: [row.title, row.stage].filter(Boolean).join(" · "), href: row.href });
+      out.push({ key: `s${row.id}`, group: "Submissions", title: `${row.candidate || "Candidate"} → ${row.code}`, detail: [row.title, row.stage].filter(Boolean).join(" · "), href: row.href, job: { code: row.code, title: row.title, location: row.location || null } });
     }
     const term = query.trim();
     if (term) out.push({ key: "ask", group: "Assistant", title: `Ask the assistant: “${term}”`, detail: "Answers from your data, with filters and counts", ask: term });
@@ -139,18 +148,25 @@ export function QuickSearch() {
                 return (
                   <li key={hit.key}>
                     {first && <p className="px-4 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-ink/40">{hit.group}</p>}
-                    <button
-                      type="button"
-                      onMouseEnter={() => setActive(index)}
-                      onClick={() => choose(hit)}
-                      className={`flex w-full items-center gap-3 px-4 py-2 text-left ${index === active ? "bg-pine/10" : ""}`}
-                    >
-                      <Icon className={`size-4 shrink-0 ${hit.ask ? "text-pine" : "text-ink/40"}`} />
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm text-ink">{hit.title}</span>
-                        {hit.detail && <span className="block truncate text-xs text-ink/50">{hit.detail}</span>}
-                      </span>
-                    </button>
+                    <div className={`flex items-center ${index === active ? "bg-pine/10" : ""}`}>
+                      <button
+                        type="button"
+                        onMouseEnter={() => setActive(index)}
+                        onClick={() => choose(hit)}
+                        className="flex min-w-0 flex-1 items-center gap-3 px-4 py-2 text-left"
+                      >
+                        <Icon className={`size-4 shrink-0 ${hit.ask ? "text-pine" : "text-ink/40"}`} />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm text-ink">{hit.title}</span>
+                          {hit.detail && <span className="block truncate text-xs text-ink/50">{hit.detail}</span>}
+                        </span>
+                      </button>
+                      {hit.job && (
+                        <span className="shrink-0 pr-3">
+                          <CopyJobLink dense code={hit.job.code} title={hit.job.title} location={hit.job.location} />
+                        </span>
+                      )}
+                    </div>
                   </li>
                 );
               })}

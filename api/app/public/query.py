@@ -49,6 +49,7 @@ class ParsedQuery:
     near_miles: float | None = None
     codes: list[str] = field(default_factory=list)
     phrases: list[str] = field(default_factory=list)
+    state: str | None = None
     fts: str = ""
     prior_only: bool = False
     senior_only: bool = False
@@ -113,6 +114,12 @@ def parse_query(
         })
         if parsed.near_miles is not None:
             consumed.add(str(int(parsed.near_miles)) if parsed.near_miles.is_integer() else str(parsed.near_miles))
+    spoken = _spoken_state(text)
+    if spoken and not parsed.city and not parsed.exclude_city and not parsed.near_place:
+        parsed.state = spoken[1]
+        consumed.update(spoken[0].split())
+    _consume_state_name(consumed, parsed.city)
+    _consume_state_name(consumed, parsed.exclude_city)
     words = []
     for word in re.findall(r"[A-Za-z0-9+./#-]+", text):
         token = word.lower().strip(".")
@@ -125,6 +132,34 @@ def parse_query(
         words = []
     parsed.fts = " ".join(words)
     return parsed
+
+
+# Longer names first, so West Virginia is not read as Virginia.
+_STATE_PHRASES = (
+    ("west virginia", "WV"),
+    ("district of columbia", "DC"),
+    ("virginia", "VA"),
+    ("maryland", "MD"),
+)
+
+
+def _spoken_state(text: str) -> tuple[str, str] | None:
+    padded = f" {re.sub(r'[^a-z0-9]+', ' ', (text or '').lower()).strip()} "
+    for phrase, abbr in _STATE_PHRASES:
+        if f" {phrase} " in padded:
+            return phrase, abbr
+    return None
+
+
+def _consume_state_name(consumed: set[str], place: str | None) -> None:
+    """'McLean Virginia' names McLean. The state word is not a separate keyword."""
+    if not place or "," not in place:
+        return
+    abbr = place.rsplit(",", 1)[-1].strip().upper()
+    for phrase, code in _STATE_PHRASES:
+        if code == abbr:
+            consumed.update(phrase.split())
+            return
 
 
 def _city_is_excluded(text: str, city: str, locations: tuple[Location, ...]) -> bool:

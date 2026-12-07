@@ -12,7 +12,8 @@ from sqlalchemy import String, cast, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.admin.assistant.engine import run_turn
-from app.admin.access import require_desk
+from app.admin.access import is_admin, require_desk
+from app.admin.tags import candidate_name_match, job_name_match, with_candidate_tags, with_job_tags
 from app.admin.routes import _person_name
 from app.config import get_settings
 from app.db import admin_session
@@ -120,14 +121,15 @@ def quick_search(q: str = "", session: Session = Depends(require_desk)):
     job_stmt = select(Job)
     for word in words:
         pattern = _like(word)
-        job_stmt = job_stmt.where(
-            or_(
-                Job.requisition_code.ilike(pattern, escape="\\"),
-                Job.title.ilike(pattern, escape="\\"),
-                Job.location.ilike(pattern, escape="\\"),
-                cast(Job.must_have_skills, String).ilike(pattern, escape="\\"),
-            )
-        )
+        job_clauses = [
+            Job.requisition_code.ilike(pattern, escape="\\"),
+            Job.title.ilike(pattern, escape="\\"),
+            Job.location.ilike(pattern, escape="\\"),
+            cast(Job.must_have_skills, String).ilike(pattern, escape="\\"),
+        ]
+        if is_admin(session):
+            job_clauses.append(job_name_match(pattern))
+        job_stmt = job_stmt.where(or_(*job_clauses))
     jobs = session.scalars(
         job_stmt.order_by((Job.status == "closed").asc(), Job.requisition_code).limit(QUICK_JOBS)
     ).all()
@@ -135,16 +137,17 @@ def quick_search(q: str = "", session: Session = Depends(require_desk)):
     cand_stmt = select(Candidate)
     for word in words:
         pattern = _like(word)
-        cand_stmt = cand_stmt.where(
-            or_(
-                Candidate.full_name.ilike(pattern, escape="\\"),
-                Candidate.email.ilike(pattern, escape="\\"),
-                Candidate.original_filename.ilike(pattern, escape="\\"),
-                Candidate.location.ilike(pattern, escape="\\"),
-                cast(Candidate.skills, String).ilike(pattern, escape="\\"),
-                cast(Candidate.titles, String).ilike(pattern, escape="\\"),
-            )
-        )
+        cand_clauses = [
+            Candidate.full_name.ilike(pattern, escape="\\"),
+            Candidate.email.ilike(pattern, escape="\\"),
+            Candidate.original_filename.ilike(pattern, escape="\\"),
+            Candidate.location.ilike(pattern, escape="\\"),
+            cast(Candidate.skills, String).ilike(pattern, escape="\\"),
+            cast(Candidate.titles, String).ilike(pattern, escape="\\"),
+        ]
+        if is_admin(session):
+            cand_clauses.append(candidate_name_match(pattern))
+        cand_stmt = cand_stmt.where(or_(*cand_clauses))
     candidates = session.scalars(cand_stmt.order_by(func.lower(Candidate.full_name)).limit(QUICK_CANDIDATES)).all()
 
     sub_stmt = (
@@ -154,38 +157,47 @@ def quick_search(q: str = "", session: Session = Depends(require_desk)):
     )
     for word in words:
         pattern = _like(word)
-        sub_stmt = sub_stmt.where(
-            or_(
-                Candidate.full_name.ilike(pattern, escape="\\"),
-                Candidate.email.ilike(pattern, escape="\\"),
-                Job.requisition_code.ilike(pattern, escape="\\"),
-                Job.title.ilike(pattern, escape="\\"),
-                Submission.stage.ilike(pattern, escape="\\"),
-            )
-        )
+        sub_clauses = [
+            Candidate.full_name.ilike(pattern, escape="\\"),
+            Candidate.email.ilike(pattern, escape="\\"),
+            Job.requisition_code.ilike(pattern, escape="\\"),
+            Job.title.ilike(pattern, escape="\\"),
+            Submission.stage.ilike(pattern, escape="\\"),
+        ]
+        if is_admin(session):
+            sub_clauses.extend([candidate_name_match(pattern), job_name_match(pattern)])
+        sub_stmt = sub_stmt.where(or_(*sub_clauses))
     submissions = session.scalars(sub_stmt.order_by(Submission.updated_at.desc()).limit(QUICK_SUBMISSIONS)).all()
 
     return {
         "q": q,
         "jobs": [
-            {
-                "code": job.requisition_code,
-                "title": job.title,
-                "location": job.location,
-                "status": job.status,
-                "href": f"/admin/jobs/{job.requisition_code}",
-            }
+            with_job_tags(
+                session,
+                {
+                    "code": job.requisition_code,
+                    "title": job.title,
+                    "location": job.location,
+                    "status": job.status,
+                    "href": f"/admin/jobs/{job.requisition_code}",
+                },
+                job.id,
+            )
             for job in jobs
         ],
         "candidates": [
-            {
-                "id": str(row.id),
-                "name": _person_name(row) or row.original_filename,
-                "email": row.email,
-                "location": row.location,
-                "title": (row.titles or [None])[0],
-                "href": f"/admin/candidates/{row.id}",
-            }
+            with_candidate_tags(
+                session,
+                {
+                    "id": str(row.id),
+                    "name": _person_name(row) or row.original_filename,
+                    "email": row.email,
+                    "location": row.location,
+                    "title": (row.titles or [None])[0],
+                    "href": f"/admin/candidates/{row.id}",
+                },
+                row.id,
+            )
             for row in candidates
         ],
         "submissions": [
@@ -194,6 +206,7 @@ def quick_search(q: str = "", session: Session = Depends(require_desk)):
                 "candidate": row.candidate.full_name or row.candidate.original_filename,
                 "code": row.job.requisition_code,
                 "title": row.job.title,
+                "location": row.job.location,
                 "stage": row.stage,
                 "href": f"/admin/submissions/{row.id}",
             }

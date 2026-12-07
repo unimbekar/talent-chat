@@ -63,11 +63,10 @@ def _people(session: Session) -> list[dict]:
 def highlight_open_jobs(
     session: Session,
     *,
-    top: int,
     min_pct: float,
     skills: dict[str, str],
 ) -> list[dict]:
-    """Open jobs, each with up to `top` people at or above `min_pct`."""
+    """Open jobs, each with every person at or above `min_pct`."""
     people = _people(session)
     jobs = session.scalars(select(Job).where(Job.status == "open", Job.archived_at.is_(None)).order_by(Job.requisition_code)).all()
     rows: list[dict] = []
@@ -105,7 +104,7 @@ def highlight_open_jobs(
         ranked.sort(key=lambda item: (-item["mandatory_pct"], -item["desired_pct"], (item["full_name"] or "").lower()))
         matches = [
             {"id": item["id"], "full_name": item["full_name"], "email": item["email"], "mandatory_pct": item["mandatory_pct"]}
-            for item in ranked[:top]
+            for item in ranked
         ]
         rows.append(
             {

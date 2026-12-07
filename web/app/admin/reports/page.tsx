@@ -5,7 +5,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Download } from "lucide-react";
 
-import { ComposeMail } from "@/components/compose-email";
+import { ComposeMail, ComposeManagerMail } from "@/components/compose-email";
+import { CopyJobLink } from "@/components/copy-job-link";
+import { TagChips, TagSelect, hasTag, useTagCatalog } from "@/components/tags";
 import { Bars, Columns, Funnel } from "@/components/report-charts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -42,6 +44,8 @@ export default function ReportsPage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState("");
+  const [tag, setTag] = useState("");
+  const catalog = useTagCatalog();
 
   const filters = useMemo(
     () => ({ from, to, poly, clearance, salaryGt, salaryScope, clearanceScope }),
@@ -125,6 +129,13 @@ export default function ReportsPage() {
   const ingested = report?.ingested.total || 0;
   const submittedPeople = report?.ingested.also_submitted || 0;
   const conversion = ingested ? Math.round((submittedPeople / ingested) * 100) : 0;
+  const submissionHit = (row: { candidate: { tags?: string[] }; job: { tags?: string[] } }) =>
+    !tag || hasTag(row.candidate.tags, tag) || hasTag(row.job.tags, tag);
+  const ingestedRows = (report?.ingested.candidates || []).filter((row) => hasTag(row.tags, tag));
+  const submittedRows = (report?.submitted.rows || []).filter(submissionHit);
+  const clearanceRows = (report?.clearance.candidates || []).filter((row) => hasTag(row.tags, tag));
+  const salaryRows = (report?.salary.rows || []).filter(submissionHit);
+  const outcomeRows = (report?.outcomes.rows || []).filter(submissionHit);
 
   return (
     <div className="flex flex-col gap-6">
@@ -158,8 +169,19 @@ export default function ReportsPage() {
         <p className="text-sm text-ink/60">
           Showing {from} through {to}.
           {loading && report ? " Updating…" : ""}
+          {tag ? " Lists below are limited to this tag. The counts and charts stay for the whole range." : ""}
         </p>
         <div className="flex flex-wrap items-end gap-3">
+          <TagSelect
+            value={tag}
+            options={[
+              ...catalog,
+              ...(report?.ingested.candidates || []).flatMap((row) => row.tags || []),
+              ...(report?.submitted.rows || []).flatMap((row) => [...(row.candidate.tags || []), ...(row.job.tags || [])]),
+            ]}
+            onChange={setTag}
+            label="Prime or tag"
+          />
           <label className="text-sm">
             <span className="mb-1 block text-ink/60">From</span>
             <Input
@@ -218,7 +240,7 @@ export default function ReportsPage() {
                 <Exporting busy={exporting} onClick={() => download("csv", "ingested")} label="CSV" id="csv-ingested" />
               </div>
               <p className="mb-3 text-sm text-ink/60">{ingestedSentence(report.ingested.total, submittedPeople)}</p>
-              <People rows={report.ingested.candidates} shown={report.ingested.shown} total={report.ingested.total} />
+              <People rows={tag ? ingestedRows : report.ingested.candidates} shown={tag ? ingestedRows.length : report.ingested.shown} total={tag ? ingestedRows.length : report.ingested.total} />
             </section>
             <section className="panel p-4">
               <div className="mb-3 flex items-center justify-between gap-3">
@@ -232,7 +254,7 @@ export default function ReportsPage() {
                   empty="No job received a submission in this range."
                 />
               </div>
-              <Submissions rows={report.submitted.rows} shown={report.submitted.shown} total={report.submitted.total} />
+              <Submissions rows={tag ? submittedRows : report.submitted.rows} shown={tag ? submittedRows.length : report.submitted.shown} total={tag ? submittedRows.length : report.submitted.total} />
             </section>
           </div>
 
@@ -242,22 +264,24 @@ export default function ReportsPage() {
               <Exporting busy={exporting} onClick={() => download("csv", "outcomes")} label="CSV" id="csv-outcomes" />
             </div>
             <p className="mb-3 text-sm text-ink/60">Each time a submission was marked selected, rejected, or withdrawn. Reopening later does not erase the earlier outcome.</p>
-            {report.outcomes.rows.length === 0 ? (
+            {(tag ? outcomeRows : report.outcomes.rows).length === 0 ? (
               <p className="text-sm text-ink/55">No selected, rejected, or withdrawn moves in this range.</p>
             ) : (
               <ul className="divide-y divide-line">
-                {report.outcomes.rows.map((row, index) => (
+                {(tag ? outcomeRows : report.outcomes.rows).map((row, index) => (
                   <li key={`${row.submission_id}-${index}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">
                     <span className="min-w-0 flex-1">
                       <Link href={`/admin/candidates/${row.candidate.id}`} className="font-medium underline-offset-2 hover:underline">
                         {row.candidate.full_name}
                       </Link>
+                      <TagChips tags={[...new Set([...(row.candidate.tags || []), ...(row.job.tags || [])])]} />
                       <span className="text-ink/55"> · {row.to_label}</span>
                       <span className="text-ink/45"> from {row.from_label || "the start"}</span>
                     </span>
                     <Link href={reviewHref(row.job.requisition_code, row.candidate.id)} className="font-medium text-pine hover:underline">
                       Review
                     </Link>
+                    <CopyJobLink code={row.job.requisition_code} title={row.job.title} location={row.job.location} />
                     <ComposeMail
                       className="font-medium text-pine hover:underline"
                       person={{
@@ -267,6 +291,11 @@ export default function ReportsPage() {
                         mandatory_pct: null,
                         meets_bar: false,
                       }}
+                      job={{ requisition_code: row.job.requisition_code, title: row.job.title, location: null }}
+                    />
+                    <ComposeManagerMail
+                      className="font-medium text-pine hover:underline"
+                      person={{ id: row.candidate.id, full_name: row.candidate.full_name, location: row.candidate.location }}
                       job={{ requisition_code: row.job.requisition_code, title: row.job.title, location: null }}
                     />
                     <Link href={`/admin/jobs/${row.job.requisition_code}`} className="text-ink/60 hover:underline">
@@ -304,7 +333,7 @@ export default function ReportsPage() {
             <p className="mb-2 text-sm text-ink/60">
               {report.clearance.total === 1 ? "1 person matches these filters." : `${report.clearance.total} people match these filters.`}
             </p>
-            <People rows={report.clearance.candidates} shown={report.clearance.shown} total={report.clearance.total} extra />
+            <People rows={tag ? clearanceRows : report.clearance.candidates} shown={tag ? clearanceRows.length : report.clearance.shown} total={tag ? clearanceRows.length : report.clearance.total} extra />
           </section>
 
           <section className="panel p-4">
@@ -332,7 +361,7 @@ export default function ReportsPage() {
                 <p className="mb-2 text-sm text-ink/60">
                   {report.salary.above} submission{report.salary.above === 1 ? "" : "s"} above {money(report.salary.greater_than)}. {report.salary.with_salary} have a salary in this scope.
                 </p>
-                <Submissions rows={report.salary.rows} shown={report.salary.shown} total={report.salary.above} emphasizeSalary />
+                <Submissions rows={tag ? salaryRows : report.salary.rows} shown={tag ? salaryRows.length : report.salary.shown} total={tag ? salaryRows.length : report.salary.above} emphasizeSalary />
               </>
             )}
           </section>
@@ -413,9 +442,12 @@ function People({ rows, shown, total, extra }: { rows: Report["ingested"]["candi
       <ul className="divide-y divide-line">
         {rows.map((row) => (
           <li key={row.id} className="flex flex-wrap items-baseline justify-between gap-2 py-2 text-sm">
-            <Link href={`/admin/candidates/${row.id}`} className="font-medium underline-offset-2 hover:underline">
-              {row.full_name}
-            </Link>
+            <span className="flex flex-wrap items-center gap-2">
+              <Link href={`/admin/candidates/${row.id}`} className="font-medium underline-offset-2 hover:underline">
+                {row.full_name}
+              </Link>
+              <TagChips tags={row.tags} />
+            </span>
             <span className="text-ink/55">
               {extra ? `${row.clearance_label} · ${row.polygraph_label}` : row.location || row.email || ""}
             </span>
@@ -449,6 +481,7 @@ function Submissions({
               <Link href={`/admin/submissions/${row.id}`} className="font-medium underline-offset-2 hover:underline">
                 {row.candidate.full_name}
               </Link>
+              <TagChips tags={[...new Set([...(row.candidate.tags || []), ...(row.job.tags || [])])]} />
               <span className="text-ink/55"> · {row.stage_label}</span>
             </span>
             <span className="text-ink/60">
@@ -458,6 +491,7 @@ function Submissions({
             <Link href={reviewHref(row.job.requisition_code, row.candidate.id)} className="font-medium text-pine hover:underline">
               Review
             </Link>
+            <CopyJobLink code={row.job.requisition_code} title={row.job.title} location={row.job.location} />
             <ComposeMail
               className="font-medium text-pine hover:underline"
               person={{
@@ -467,6 +501,11 @@ function Submissions({
                 mandatory_pct: null,
                 meets_bar: false,
               }}
+              job={{ requisition_code: row.job.requisition_code, title: row.job.title, location: row.job.location ?? null }}
+            />
+            <ComposeManagerMail
+              className="font-medium text-pine hover:underline"
+              person={{ id: row.candidate.id, full_name: row.candidate.full_name, location: row.candidate.location }}
               job={{ requisition_code: row.job.requisition_code, title: row.job.title, location: row.job.location ?? null }}
             />
           </li>

@@ -312,7 +312,7 @@ def build_report(
     pipeline_rows = session.execute(select(Submission.stage, func.count()).group_by(Submission.stage)).all()
     pipeline_counts = {stage: total for stage, total in pipeline_rows}
 
-    return {
+    report = {
         "start": start.isoformat(),
         "end": end.isoformat(),
         "timezone": zone.key,
@@ -350,6 +350,7 @@ def build_report(
                     "job": {
                         "requisition_code": event.submission.job.requisition_code,
                         "title": event.submission.job.title,
+                        "location": event.submission.job.location,
                     },
                 }
                 for event in outcome_events
@@ -379,6 +380,10 @@ def build_report(
             for stage in STAGES
         ],
     }
+    from app.admin.tags import stamp_report
+
+    stamp_report(session, report)
+    return report
 
 
 def _csv_cell(value) -> str:

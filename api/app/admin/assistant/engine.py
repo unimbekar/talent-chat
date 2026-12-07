@@ -30,7 +30,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.admin.access import actor_of
+from app.admin.access import actor_of, is_admin
+from app.admin.tags import tags_for
 from app.admin.assistant.tools import TOOL_BY_NAME, TOOLS, ToolContext, ToolError, ToolResult, run_tool
 from app.admin.find import rule_filters
 from app.config import get_settings
@@ -69,6 +70,14 @@ How to answer:
 - Be brief: at most 80 words. Plain markdown only: **bold**, bullets. No tables, no headings.
 """
 
+ADMIN_TAGS = """
+Admin tags:
+- Jobs and candidates can carry private tags, such as a prime contractor's name. Only an admin can see them.
+- When the admin names a tag or a prime, put that name in the tags field. Leave query empty when a tag is the whole question. A tag is not a skill.
+- A submission matches when its job or its candidate has the tag.
+- Mention the tags when they answer the question. Tags in the page context are on file.
+"""
+
 
 def _zone(name: str | None) -> ZoneInfo:
     try:
@@ -97,13 +106,23 @@ def describe_page(session: Session, page: dict | None) -> tuple[str, set[str]]:
         job = session.scalar(select(Job).where(Job.requisition_code == code))
         if job is not None:
             codes.add(job.requisition_code)
-            lines.append(f"On screen: job {job.requisition_code}, {job.title}, {job.location or 'location not listed'}, status {job.status}.")
+            line = f"On screen: job {job.requisition_code}, {job.title}, {job.location or 'location not listed'}, status {job.status}."
+            if is_admin(session):
+                names = tags_for(session, "job", [job.id]).get(job.id) or []
+                if names:
+                    line += " Tags: " + ", ".join(names) + "."
+            lines.append(line)
     candidate_id = _uuid(page.get("candidate_id"))
     if candidate_id:
         candidate = session.get(Candidate, candidate_id)
         if candidate is not None:
             name = candidate.full_name or candidate.original_filename or "this candidate"
-            lines.append(f"On screen: candidate {name} (candidate_id {candidate.id}).")
+            line = f"On screen: candidate {name} (candidate_id {candidate.id})."
+            if is_admin(session):
+                names = tags_for(session, "candidate", [candidate.id]).get(candidate.id) or []
+                if names:
+                    line += " Tags: " + ", ".join(names) + "."
+            lines.append(line)
     submission_id = _uuid(page.get("submission_id"))
     if submission_id:
         row = session.get(Submission, submission_id)
@@ -336,6 +355,8 @@ def run_turn(
         tz=zone.key,
         page=page_text,
     )
+    if is_admin(session):
+        system += ADMIN_TAGS
     convo: list[dict] = [{"role": "system", "content": system}, *history]
     specs = [tool.spec() for tool in TOOLS] + [REPLY_TOOL]
     used: list[str] = []

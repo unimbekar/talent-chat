@@ -1,12 +1,24 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 import { copyText } from "@/components/candidate-mail";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { candidateJobUrl, copyRich, postingEmail } from "@/lib/posting";
-import { outreachBody, outreachHtml, outreachSubject, type OutreachJob, type OutreachPerson } from "@/lib/outreach";
+import {
+  managerBody,
+  managerSubject,
+  outreachBody,
+  outreachHtml,
+  outreachSubject,
+  type ManagerPerson,
+  type OutreachJob,
+  type OutreachPerson,
+  type SkillFit,
+} from "@/lib/outreach";
 
 export function ComposeEmail({
   subject,
@@ -14,6 +26,10 @@ export function ComposeEmail({
   toEmail,
   job,
   paragraphs,
+  heading = "Email to this candidate",
+  toEditable = false,
+  showJobDetails = true,
+  toPlaceholder,
   onSubject,
   onBody,
   onRestore,
@@ -24,6 +40,10 @@ export function ComposeEmail({
   toEmail?: string | null;
   job: OutreachJob;
   paragraphs?: string[];
+  heading?: string;
+  toEditable?: boolean;
+  showJobDetails?: boolean;
+  toPlaceholder?: string;
   onSubject: (value: string) => void;
   onBody: (value: string) => void;
   onRestore: () => void;
@@ -31,8 +51,12 @@ export function ComposeEmail({
 }) {
   const root = useRef<HTMLDivElement>(null);
   const [copied, setCopied] = useState<"email" | "subject" | "details" | "address" | "">("");
-  const address = (toEmail || "").trim();
+  const [address, setAddress] = useState((toEmail || "").trim());
   const mailHref = `mailto:${address.includes("@") ? encodeURIComponent(address) : ""}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+
+  useEffect(() => {
+    setAddress((toEmail || "").trim());
+  }, [toEmail]);
 
   useEffect(() => {
     root.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
@@ -64,12 +88,24 @@ export function ComposeEmail({
   return (
     <div ref={root} className="mt-3 scroll-mt-20 rounded-lg border border-line bg-card p-3">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="font-serif text-base">Email to this candidate</h3>
+        <h3 className="font-serif text-base">{heading}</h3>
         <button type="button" className="text-xs text-pine underline" onClick={onClose}>
           Close
         </button>
       </div>
-      {address.includes("@") && <p className="mt-1 truncate text-sm">To: {address}</p>}
+      {toEditable ? (
+        <label className="mt-2 block text-sm">
+          To
+          <Input
+            className="mt-1"
+            value={address}
+            placeholder={toPlaceholder || "name@company.com"}
+            onChange={(event) => setAddress(event.target.value)}
+          />
+        </label>
+      ) : (
+        address.includes("@") && <p className="mt-1 truncate text-sm">To: {address}</p>
+      )}
       <label className="mt-2 block text-sm">
         Subject
         <Textarea className="mt-1 min-h-0 text-sm leading-5" rows={2} value={subject} onChange={(event) => onSubject(event.target.value)} />
@@ -97,9 +133,11 @@ export function ComposeEmail({
         >
           {copied === "subject" ? "Copied" : "Copy subject"}
         </Button>
-        <Button type="button" size="sm" variant="outline" className="h-11 whitespace-normal" onClick={() => void copyJobDetails()}>
-          {copied === "details" ? "Copied" : "Copy job details"}
-        </Button>
+        {showJobDetails && (
+          <Button type="button" size="sm" variant="outline" className="h-11 whitespace-normal" onClick={() => void copyJobDetails()}>
+            {copied === "details" ? "Copied" : "Copy job details"}
+          </Button>
+        )}
         <Button
           type="button"
           size="sm"
@@ -246,5 +284,130 @@ export function ComposeMail({
         </div>
       )}
     </div>
+  );
+}
+
+type ExperienceRow = { line?: string; years?: number | null };
+
+function fitsFromReview(lines: unknown, experience: unknown): SkillFit[] {
+  const byLine = new Map<string, number | null>();
+  if (Array.isArray(experience)) {
+    for (const row of experience as ExperienceRow[]) {
+      if (row && typeof row.line === "string") {
+        byLine.set(row.line, typeof row.years === "number" ? row.years : null);
+      }
+    }
+  }
+  if (!Array.isArray(lines)) return [];
+  return lines
+    .filter((line): line is string => typeof line === "string" && line.trim().length > 0)
+    .map((line) => ({ line, years: byLine.get(line) ?? null }));
+}
+
+export function ComposeManagerMail({
+  person,
+  job,
+  fit,
+  className = "font-medium text-pine hover:underline",
+}: {
+  person: { id?: string; full_name: string | null; location?: string | null };
+  job: OutreachJob;
+  fit?: { mandatory?: SkillFit[]; desired?: SkillFit[] };
+  className?: string;
+}) {
+  const anchor = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [host, setHost] = useState<HTMLElement | null>(null);
+  const [subject, setSubject] = useState("");
+  const [body, setBody] = useState("");
+  const [draft, setDraft] = useState<{ job: OutreachJob; person: ManagerPerson } | null>(null);
+
+  async function toggle() {
+    if (open) {
+      setOpen(false);
+      return;
+    }
+    const node = anchor.current?.closest("article, li, section");
+    setHost(node instanceof HTMLElement ? node : null);
+    if (draft) {
+      setOpen(true);
+      return;
+    }
+    setBusy(true);
+    let nextJob: OutreachJob = {
+      requisition_code: job.requisition_code,
+      title: job.title,
+      location: job.location,
+    };
+    let nextPerson: ManagerPerson = {
+      full_name: person.full_name,
+      location: person.location ?? null,
+      mandatory: fit?.mandatory || [],
+      desired: fit?.desired || [],
+    };
+    if (!fit && person.id) {
+      try {
+        const response = await fetch(
+          `/api/admin/review?${new URLSearchParams({ code: job.requisition_code, candidate_id: person.id })}`,
+          { cache: "no-store" },
+        );
+        if (response.ok) {
+          const data = await response.json().catch(() => ({}));
+          const candidate = data.candidate || {};
+          const listing = data.job || {};
+          nextPerson = {
+            full_name: candidate.full_name || nextPerson.full_name,
+            location: candidate.location || nextPerson.location,
+            mandatory: fitsFromReview(data.mandatory_matched, data.mandatory_experience),
+            desired: fitsFromReview(data.desired_matched, data.desired_experience),
+          };
+          nextJob = {
+            requisition_code: job.requisition_code,
+            title: listing.title || nextJob.title,
+            location: listing.location || nextJob.location,
+          };
+        }
+      } catch {
+        // The letter still opens from the name and job already on the page.
+      }
+    }
+    const ready = { job: nextJob, person: nextPerson };
+    setDraft(ready);
+    setSubject(managerSubject(nextPerson, nextJob));
+    setBody(managerBody(nextPerson, nextJob));
+    setBusy(false);
+    setOpen(true);
+  }
+
+  const panel =
+    open && draft ? (
+      <div className="mt-3 w-full min-w-full basis-full">
+        <ComposeEmail
+          heading="Email to the hiring manager"
+          toEditable
+          showJobDetails={false}
+          toPlaceholder="Hiring manager email"
+          subject={subject}
+          body={body}
+          job={draft.job}
+          onSubject={setSubject}
+          onBody={setBody}
+          onRestore={() => {
+            setSubject(managerSubject(draft.person, draft.job));
+            setBody(managerBody(draft.person, draft.job));
+          }}
+          onClose={() => setOpen(false)}
+        />
+      </div>
+    ) : null;
+
+  return (
+    <>
+      <button ref={anchor} type="button" className={className} disabled={busy} aria-expanded={open} onClick={() => void toggle()}>
+        {busy ? "Opening…" : "Email hiring manager"}
+      </button>
+      {panel && host ? createPortal(panel, host) : panel}
+    </>
   );
 }

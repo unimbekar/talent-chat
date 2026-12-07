@@ -19,6 +19,7 @@ from app.admin.reports import router as reports_router
 from app.admin.resume_update_routes import router as resume_update_router
 from app.admin.routes import router as admin_router
 from app.admin.settings_routes import router as settings_router
+from app.admin.tags import router as tags_router
 from app.admin.team_routes import router as team_router
 from app.admin.visitors import router as visitors_router
 from app.config import get_settings
@@ -169,6 +170,7 @@ def create_app() -> FastAPI:
     app = FastAPI(title=get_settings().company_name, lifespan=lifespan)
     app.include_router(public_router)
     app.include_router(admin_router)
+    app.include_router(tags_router)
     app.include_router(settings_router)
     app.include_router(team_router)
     app.include_router(pipeline_router)

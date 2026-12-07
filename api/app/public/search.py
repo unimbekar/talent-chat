@@ -50,7 +50,7 @@ def search_jobs(
     synonyms = load_synonyms(session)
     locations = load_locations()
     parsed = parse_query(message, synonyms, locations, prior_codes)
-    if parsed.codes and not parsed.skills and not parsed.phrases and not parsed.city and not parsed.exclude_city and not parsed.prior_only:
+    if parsed.codes and not parsed.skills and not parsed.phrases and not parsed.city and not parsed.state and not parsed.exclude_city and not parsed.prior_only:
         jobs = session.scalars(
             select(Job).where(Job.status == "open", Job.requisition_code.in_(parsed.codes))
         ).all()
@@ -62,7 +62,8 @@ def search_jobs(
     if (
         not parsed.skills
         and not parsed.phrases
-        and         not parsed.city
+        and not parsed.city
+        and not parsed.state
         and not parsed.exclude_city
         and not parsed.near_place
         and not parsed.fts
@@ -78,6 +79,8 @@ def search_jobs(
         stmt = stmt.where(Job.location != parsed.exclude_city)
     elif parsed.city and not parsed.prior_only:
         stmt = stmt.where(Job.location == parsed.city)
+    elif parsed.state and not parsed.prior_only:
+        stmt = stmt.where(Job.location.ilike(f"%, {parsed.state}"))
     if parsed.senior_only and parsed.prior_only:
         stmt = stmt.where(Job.title.ilike("%senior%"))
     # A follow-up keeps the jobs already on screen. Skill words in the
@@ -168,6 +171,8 @@ def _city_ok(job: Job, parsed: ParsedQuery) -> bool:
         return (job.location or "") != parsed.exclude_city
     if parsed.city:
         return job.location == parsed.city
+    if parsed.state:
+        return (job.location or "").endswith(f", {parsed.state}")
     return True
 
 

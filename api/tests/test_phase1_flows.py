@@ -454,6 +454,51 @@ def test_long_resume_stores_one_vector_and_overlapping_chunks(db):
         client.__exit__(None, None, None)
 
 
+def test_a_candidate_can_ask_for_skills_and_a_city(db):
+    db.add_all(
+        [
+            Job(
+                requisition_code="G2002",
+                title="SharePoint Developer",
+                location="McLean, VA",
+                status="open",
+                description_text="Python and AWS for a federal program.",
+                description_source="careers_page",
+                must_have_skills=["Python", "AWS"],
+                nice_to_have_skills=[],
+            ),
+            Job(
+                requisition_code="G2001",
+                title="Data Scientist",
+                location="Chantilly, VA",
+                status="open",
+                description_text="Python and AWS in Chantilly.",
+                description_source="careers_page",
+                must_have_skills=["Python", "AWS"],
+                nice_to_have_skills=[],
+            ),
+        ]
+    )
+    db.commit()
+    client, _app = _client(RecordingLLM(), RecordingEmbedder())
+    try:
+        asked = client.post(
+            "/public/chat",
+            json={
+                "message": "find me all the jobs that require Python and AWS and they are in McLean Virginia",
+                "prior_codes": [],
+                "explain": False,
+            },
+        )
+        assert asked.status_code == 200
+        body = asked.json()
+        assert body.get("sources") in (None, [])
+        assert [job["requisition_code"] for job in body["jobs"]] == ["G2002"]
+        assert body["jobs"][0]["location"] == "McLean, VA"
+    finally:
+        client.__exit__(None, None, None)
+
+
 def test_lockout_is_per_ip(db):
     app = create_app()
     blocked = TestClient(app, client=("10.1.1.1", 5000))

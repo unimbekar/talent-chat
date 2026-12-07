@@ -5,8 +5,10 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 
 import { BackButton } from "@/components/back-button";
+import { CopyJobLink } from "@/components/copy-job-link";
+import { TagChips } from "@/components/tags";
 import { copyText, shown } from "@/components/candidate-mail";
-import { ComposeMail } from "@/components/compose-email";
+import { ComposeMail, ComposeManagerMail } from "@/components/compose-email";
 import { Button } from "@/components/ui/button";
 import { Download, FileSpreadsheet } from "lucide-react";
 
@@ -15,7 +17,7 @@ import { useCan } from "@/lib/desk";
 import { readCache, writeCache } from "@/lib/page-cache";
 import { errorMessage, resumeFileUrl } from "@/lib/pipeline";
 
-type JobOption = { requisition_code: string; title: string | null; status: string };
+type JobOption = { requisition_code: string; title: string | null; location?: string | null; status: string; tags?: string[] };
 type CandidateOption = {
   id: string;
   full_name: string | null;
@@ -23,9 +25,10 @@ type CandidateOption = {
   email: string | null;
   location: string | null;
   has_file?: boolean;
+  tags?: string[];
 };
 type Review = {
-  job: { requisition_code: string; title: string | null; location: string | null };
+  job: { requisition_code: string; title: string | null; location: string | null; tags?: string[] };
   candidate: CandidateOption;
   mandatory_pct: number | null;
   mandatory_hit: number;
@@ -282,6 +285,15 @@ function ReviewPage() {
               </option>
             ))}
           </select>
+          {draftJob && (
+            <span className="mt-2 block">
+              <CopyJobLink
+                code={draftJob}
+                title={jobs.find((item) => item.requisition_code === draftJob)?.title}
+                location={jobs.find((item) => item.requisition_code === draftJob)?.location}
+              />
+            </span>
+          )}
         </label>
         <div className="relative text-sm">
           Résumés
@@ -395,6 +407,8 @@ function ReviewPage() {
                 {jobInfo.requisition_code}
               </Link>
               <h2 className="font-serif text-2xl">{jobInfo.title}</h2>
+              <CopyJobLink code={jobInfo.requisition_code} title={jobInfo.title} location={jobInfo.location} />
+              <TagChips tags={jobInfo.tags} />
               {ranked.length > 1 && (
                 <p className="text-sm text-ink/70">
                   {ranked.length} résumés compared · {strongCount} strong {strongCount === 1 ? "match" : "matches"}
@@ -477,6 +491,11 @@ function ReviewPage() {
   );
 }
 
+function coveredSkills(lines: string[], experience?: Experience[]) {
+  const years = new Map((experience || []).map((item) => [item.line, item.years]));
+  return lines.map((line) => ({ line, years: years.get(line) ?? null }));
+}
+
 function canDownload(candidate: CandidateOption): boolean {
   if (candidate.has_file === false) return false;
   return Boolean(candidate.has_file || candidate.original_filename);
@@ -509,6 +528,7 @@ function ReviewRow({
             <Link href={`/admin/candidates/${review.candidate.id}`} className="truncate font-medium hover:text-pine">
               {name}
             </Link>
+            <TagChips tags={review.candidate.tags} />
             <Link href={`/admin/match?id=${review.candidate.id}`} className="text-xs text-pine hover:underline">
               Edit
             </Link>
@@ -537,6 +557,15 @@ function ReviewRow({
                 matched_lines: review.mandatory_matched,
               }}
               job={review.job}
+            />
+            <ComposeManagerMail
+              className="text-xs font-medium text-pine hover:underline"
+              person={{ id: review.candidate.id, full_name: review.candidate.full_name, location: review.candidate.location }}
+              job={review.job}
+              fit={{
+                mandatory: coveredSkills(review.mandatory_matched, review.mandatory_experience),
+                desired: coveredSkills(review.desired_matched, review.desired_experience),
+              }}
             />
             {canDownload(review.candidate) && (
               <a

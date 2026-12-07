@@ -12,6 +12,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ClipboardCheck, Download } from "lucide-react";
 
 import { SkillSearch, SkillYears, type SkillNeed, type SkillYear } from "@/components/skill-search";
+import { TagChips, TagSelect, useTagCatalog } from "@/components/tags";
 import { downloadCsv } from "@/lib/csv";
 import { useCan } from "@/lib/desk";
 import { errorMessage, reviewHref } from "@/lib/pipeline";
@@ -25,6 +26,7 @@ type Person = {
   titles: string[];
   skills: string[];
   skill_years?: SkillYear[];
+  tags?: string[];
 };
 
 type StateRef = { code: string; name: string };
@@ -62,6 +64,8 @@ export default function FindPage() {
   const router = useRouter();
   const canDelete = useCan("delete");
   const [draft, setDraft] = useState("Find me all candidates with ServiceNow experience who live in Maryland.");
+  const [tag, setTag] = useState("");
+  const catalog = useTagCatalog();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState<Answer | null>(null);
@@ -96,14 +100,14 @@ export default function FindPage() {
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
     const message = draft.trim();
-    if (!message || busy) return;
+    if ((!message && !tag) || busy) return;
     setBusy(true);
     setError("");
     try {
       const response = await fetch("/api/admin/candidates/ask", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message }),
+        body: JSON.stringify({ message, tag }),
       });
       if (response.status === 401) {
         router.push("/admin/login");
@@ -129,7 +133,7 @@ export default function FindPage() {
       const response = await fetch("/api/admin/candidates/skills", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ skills: skills.map((skill) => ({ name: skill.name, min_years: skill.minYears })) }),
+        body: JSON.stringify({ skills: skills.map((skill) => ({ name: skill.name, min_years: skill.minYears })), tag }),
       });
       if (response.status === 401) {
         router.push("/admin/login");
@@ -225,7 +229,13 @@ export default function FindPage() {
           Question
         </label>
         <Textarea id="ask" value={draft} onChange={(event) => setDraft(event.target.value)} rows={3} />
-        <Button type="submit" disabled={busy} className="w-full sm:w-auto sm:self-end">
+        <TagSelect
+          value={tag}
+          options={[...catalog, ...(result?.candidates || []).flatMap((person) => person.tags || [])]}
+          onChange={setTag}
+          label="Prime or tag"
+        />
+        <Button type="submit" disabled={busy || (!draft.trim() && !tag)} className="w-full sm:w-auto sm:self-end">
           {busy ? "Searching…" : "Find candidates"}
         </Button>
       </form>
@@ -349,6 +359,7 @@ export default function FindPage() {
                     <p className="text-xs text-ink/60">{person.titles.join(", ")}</p>
                     <p className="text-xs text-ink/80">Email: {shown(person.email)}</p>
                     <p className="text-xs text-ink/80">Location: {shown(person.location)}</p>
+                    <TagChips tags={person.tags} />
                     {person.skill_years && person.skill_years.length > 0 ? (
                       <SkillYears rows={person.skill_years} />
                     ) : person.skills.length > 0 ? (

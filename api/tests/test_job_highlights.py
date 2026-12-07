@@ -1,4 +1,4 @@
-"""The jobs list shows a few strong matches, and a must-have skill narrows them."""
+"""The jobs list shows everyone at the saved bar, and a must-have skill narrows them."""
 
 import uuid
 
@@ -33,11 +33,12 @@ def _reset(db) -> None:
     db.commit()
 
 
-def test_open_jobs_show_the_top_matches_at_the_saved_bar(db):
+def test_open_jobs_show_everyone_at_the_saved_bar(db):
     _reset(db)
     lines = ["Java", "Kubernetes", "Terraform", "AWS"]
     ada = _person("Ada Rivera", lines + ["Python"])
     bea = _person("Bea Chen", lines[:3])
+    dee = _person("Dee Ortiz", lines[:3])
     cam = _person("Cam Diaz", lines[:2])
     closed = Job(
         requisition_code="H9000",
@@ -57,7 +58,7 @@ def test_open_jobs_show_the_top_matches_at_the_saved_bar(db):
         must_have_skills=lines,
         nice_to_have_skills=[],
     )
-    db.add_all([ada, bea, cam, closed, open_job])
+    db.add_all([ada, bea, dee, cam, closed, open_job])
     db.commit()
     client = _client()
     try:
@@ -66,8 +67,8 @@ def test_open_jobs_show_the_top_matches_at_the_saved_bar(db):
         assert view["min_pct"] == 75
         assert [row["requisition_code"] for row in view["jobs"]] == ["H1001"]
         names = [person["full_name"] for person in view["jobs"][0]["matches"]]
-        assert names == ["Ada Rivera", "Bea Chen"]
-        assert view["jobs"][0]["eligible"] == 2
+        assert names == ["Ada Rivera", "Bea Chen", "Dee Ortiz"]
+        assert view["jobs"][0]["eligible"] == 3
         assert view["jobs"][0]["matches"][0]["mandatory_pct"] == 1
         assert view["jobs"][0]["matches"][1]["mandatory_pct"] == 0.75
 
@@ -84,6 +85,11 @@ def test_open_jobs_show_the_top_matches_at_the_saved_bar(db):
         assert saved.json()["job_match_min_pct"] == 90
         narrowed = client.post("/admin/jobs/highlights", json={"skills": {}}).json()
         assert [person["full_name"] for person in narrowed["jobs"][0]["matches"]] == ["Ada Rivera"]
+
+        capped = client.put("/admin/settings", json={"job_match_top": 1, "job_match_min_pct": 75})
+        assert capped.status_code == 200
+        everyone = client.post("/admin/jobs/highlights", json={"skills": {}}).json()
+        assert [person["full_name"] for person in everyone["jobs"][0]["matches"]] == ["Ada Rivera", "Bea Chen", "Dee Ortiz"]
 
         too_many = client.put("/admin/settings", json={"job_match_top": 40})
         assert too_many.status_code == 422

@@ -20,6 +20,7 @@ export type CandidateRow = {
   titles?: string[];
   skills?: string[];
   clearance?: string | null;
+  tags?: string[];
 };
 
 export type RankedRow = {
@@ -31,6 +32,7 @@ export type RankedRow = {
   mandatory: string;
   desired: string;
   meets_bar: boolean;
+  tags?: string[];
 };
 
 export type JobRow = {
@@ -44,6 +46,7 @@ export type JobRow = {
   posting_url: string | null;
   submissions?: number;
   evidence?: string;
+  tags?: string[];
 };
 
 export type SubmissionRow = {
@@ -52,15 +55,17 @@ export type SubmissionRow = {
   candidate_id: string;
   code: string;
   title: string | null;
+  location?: string | null;
   stage: string;
   stage_key: string;
   salary_usd: number | null;
   updated_at: string;
+  tags?: string[];
 };
 
 export type Block =
   | { type: "candidates"; title: string; total: number; rows: CandidateRow[]; unknown_location?: number }
-  | { type: "ranked"; title: string; code: string; total: number; rows: RankedRow[] }
+  | { type: "ranked"; title: string; code: string; job_title?: string | null; location?: string | null; total: number; rows: RankedRow[] }
   | { type: "jobs"; title: string; total: number; rows: JobRow[] }
   | { type: "submissions"; title: string; total: number; rows: SubmissionRow[] }
   | { type: "stats"; title: string; items: { label: string; value: number; href?: string }[]; href?: string }

@@ -205,9 +205,21 @@ def _postings(session: Session, start: datetime, end: datetime) -> list[dict]:
         .order_by(views.desc(), SiteVisit.path)
         .limit(TOP)
     ).all()
-    titles = dict(session.execute(select(Job.requisition_code, Job.title).where(Job.requisition_code.in_([row[0] for row in rows]))).all())
+    found = {
+        code: (title, location)
+        for code, title, location in session.execute(
+            select(Job.requisition_code, Job.title, Job.location).where(Job.requisition_code.in_([row[0] for row in rows]))
+        ).all()
+    }
     return [
-        {"code": code, "title": titles.get(code) or "", "views": count, "visitors": people, "applying": applying}
+        {
+            "code": code,
+            "title": (found.get(code) or ("", None))[0] or "",
+            "location": (found.get(code) or ("", None))[1],
+            "views": count,
+            "visitors": people,
+            "applying": applying,
+        }
         for code, count, people, applying in rows
         if count
     ]

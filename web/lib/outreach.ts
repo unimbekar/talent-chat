@@ -13,6 +13,18 @@ export type OutreachJob = {
   location: string | null;
 };
 
+export type SkillFit = {
+  line: string;
+  years?: number | null;
+};
+
+export type ManagerPerson = {
+  full_name: string | null;
+  location?: string | null;
+  mandatory?: SkillFit[];
+  desired?: SkillFit[];
+};
+
 function firstName(fullName: string | null): string {
   const name = (fullName || "").trim();
   if (!name) return "";
@@ -73,6 +85,90 @@ export function outreachBody(person: OutreachPerson, job: OutreachJob): string {
     "Kind regards,",
     "Janus Soft Recruiting",
   ].join("\n");
+}
+
+function yearsPhrase(years: number): string {
+  const shown = Number.isInteger(years) ? String(years) : String(years);
+  return `${shown} ${years === 1 ? "year" : "years"}`;
+}
+
+function fitPhrase(item: SkillFit): string {
+  const phrase = skillPhrase(item.line);
+  if (typeof item.years === "number" && Number.isFinite(item.years) && item.years > 0) {
+    return `${phrase} (${yearsPhrase(item.years)})`;
+  }
+  return phrase;
+}
+
+function fitLines(items: SkillFit[] | undefined): { lines: string[]; more: boolean } {
+  const seen = new Set<string>();
+  const lines: string[] = [];
+  let extra = 0;
+  for (const item of items || []) {
+    const phrase = fitPhrase(item);
+    const key = phrase.toLowerCase();
+    if (!phrase || seen.has(key)) continue;
+    seen.add(key);
+    if (lines.length >= 12) {
+      extra += 1;
+      continue;
+    }
+    lines.push(phrase);
+  }
+  return { lines, more: extra > 0 };
+}
+
+function bulletBlock(intro: string, items: string[]): string {
+  return [intro, ...items.map((item) => `• ${item}`)].join("\n");
+}
+
+export function managerSubject(person: ManagerPerson, job: OutreachJob): string {
+  const name = (person.full_name || "").trim() || "a candidate";
+  const title = (job.title || "an open role").trim();
+  const code = (job.requisition_code || "").trim();
+  const role = code ? `${title} (${code})` : title;
+  return `Please consider ${name} for ${role}`;
+}
+
+export function managerBody(person: ManagerPerson, job: OutreachJob): string {
+  const full = (person.full_name || "").trim();
+  const name = full || "this candidate";
+  const first = firstName(full) || name;
+  const title = (job.title || "this role").trim();
+  const place = (job.location || "").trim();
+  const where = place ? ` in ${place}` : "";
+  const code = (job.requisition_code || "").trim();
+  const role = code ? `${title} role${where} (${code})` : `${title} role${where}`;
+  const based = (person.location || "").trim();
+  const who = full && based ? `${full}, based in ${based},` : name;
+  const mandatory = fitLines(person.mandatory);
+  const desired = fitLines(person.desired);
+  const sections = [
+    "Hello,",
+    "",
+    `I would like you to consider ${who} for the ${role}. ${first} is a strong person for this opening, and I would value your review.`,
+  ];
+  if (mandatory.lines.length > 0) {
+    const lines = mandatory.more ? [...mandatory.lines, "The résumé covers further mandatory requirements on this posting."] : mandatory.lines;
+    sections.push("", bulletBlock(`${first} meets these mandatory requirements:`, lines));
+  }
+  if (desired.lines.length > 0) {
+    const lines = desired.more ? [...desired.lines, "The résumé covers further desired skills on this posting."] : desired.lines;
+    sections.push("", bulletBlock(`${first} also meets these desired skills:`, lines));
+  }
+  if (mandatory.lines.length === 0 && desired.lines.length === 0) {
+    sections.push("", `${first} is ready for you to review against this opening. I can walk through the résumé with you.`);
+  }
+  sections.push(
+    "",
+    "Desired rate: [enter rate]",
+    "",
+    "I can send the résumé and answer any questions before you decide. I recommend moving forward with a conversation.",
+    "",
+    "Kind regards,",
+    "Janus Soft Recruiting",
+  );
+  return sections.join("\n");
 }
 
 export function outreachHtml(body: string): string {

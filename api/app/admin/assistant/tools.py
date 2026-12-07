@@ -21,7 +21,9 @@ from fastapi import HTTPException
 from sqlalchemy import String, cast, func, or_, select
 from sqlalchemy.orm import Session
 
+from app.admin.access import is_admin
 from app.admin.find import FindResult, ground_filters, run_filters
+from app.admin.tags import accepted_tags, ids_with_tags, stamp_submission_cards, tags_for, with_candidate_tags, with_job_tags
 from app.admin.pipeline import STAGE_BY_KEY, STAGES, _card, _detail, counts_by_stage, list_submissions
 from app.admin.reports import CLEARANCE_LABELS, POLY_LABELS, build_report
 from app.admin.routes import (
@@ -125,8 +127,8 @@ def _skill_names(candidate: Candidate, wanted: set[str] | None = None, limit: in
     return names[:limit]
 
 
-def _candidate_row(candidate: Candidate, wanted: set[str] | None = None) -> dict:
-    return {
+def _candidate_row(candidate: Candidate, wanted: set[str] | None = None, tags: list[str] | None = None) -> dict:
+    row = {
         "id": str(candidate.id),
         "name": _person_name(candidate) or candidate.original_filename or "Unnamed résumé",
         "email": candidate.email,
@@ -135,9 +137,12 @@ def _candidate_row(candidate: Candidate, wanted: set[str] | None = None) -> dict
         "skills": _skill_names(candidate, wanted),
         "clearance": CLEARANCE_LABELS.get(candidate.clearance, candidate.clearance) if candidate.clearance else None,
     }
+    if tags is not None:
+        row["tags"] = tags
+    return row
 
 
-def _job_row(job: Job, submissions: int | None = None) -> dict:
+def _job_row(job: Job, submissions: int | None = None, tags: list[str] | None = None) -> dict:
     row = {
         "code": job.requisition_code,
         "title": job.title,
@@ -150,6 +155,8 @@ def _job_row(job: Job, submissions: int | None = None) -> dict:
     }
     if submissions is not None:
         row["submissions"] = submissions
+    if tags is not None:
+        row["tags"] = tags
     return row
 
 
@@ -274,11 +281,19 @@ def _clearance_clauses(args: dict, grounding: str) -> tuple[list, list[str], lis
     return clauses, labels, dropped
 
 
+def _named_tags(ctx: ToolContext, args: dict) -> tuple[list[str], list[str]]:
+    if not is_admin(ctx.session):
+        return [], []
+    return accepted_tags(ctx.grounding, _strings(args.get("tags")))
+
+
 def find_candidates(ctx: ToolContext, args: dict) -> ToolResult:
     name = _str(args, "name")
+    tag_names, dropped_tags = _named_tags(ctx, args)
     if name:
         rows = _candidates_named(ctx.session, name, limit=25)
-        payload = [_candidate_row(row) for row in rows]
+        named_tags = tags_for(ctx.session, "candidate", [row.id for row in rows]) if is_admin(ctx.session) else {}
+        payload = [_candidate_row(row, tags=named_tags.get(row.id) if is_admin(ctx.session) else None) for row in rows]
         return ToolResult(
             data={"total": len(rows), "candidates": payload[:MODEL_ROWS]},
             summary=f"{len(rows)} candidate{'s' if len(rows) != 1 else ''} named “{name}”",
@@ -291,6 +306,11 @@ def find_candidates(ctx: ToolContext, args: dict) -> ToolResult:
         asked["skills"] = _strings(asked.get("skills")) + role_skills
     filters = ground_filters(asked, ctx.grounding, add_named=False)
     extra, extra_labels, dropped = _clearance_clauses(args, ctx.grounding)
+    dropped.extend(dropped_tags)
+    if tag_names:
+        allowed = ids_with_tags(ctx.session, "candidate", tag_names)
+        extra.append(Candidate.id.in_(list(allowed)) if allowed else Candidate.id.in_([uuid.UUID(int=0)]))
+        extra_labels.append("tagged " + ", ".join(tag_names))
     kept = {value.lower() for value in filters.skills + filters.keywords + filters.categories}
     for key in ("skills", "keywords", "roles"):
         for value in _strings(asked.get(key)):
@@ -314,7 +334,8 @@ def find_candidates(ctx: ToolContext, args: dict) -> ToolResult:
         )
     result: FindResult = run_filters(ctx.session, filters, "", extra)
     wanted = {skill.lower() for skill in filters.skills}
-    rows = [_candidate_row(row, wanted) for row in result.rows]
+    tag_map = tags_for(ctx.session, "candidate", [row.id for row in result.rows]) if is_admin(ctx.session) else {}
+    rows = [_candidate_row(row, wanted, tag_map.get(row.id) if is_admin(ctx.session) else None) for row in result.rows]
     applied = filters.as_dict()
     parts = []
     if filters.categories:
@@ -339,6 +360,7 @@ def find_candidates(ctx: ToolContext, args: dict) -> ToolResult:
             "states": [state_name(code) for code in filters.states],
             "exclude_states": [state_name(code) for code in filters.exclude_states],
             "clearance": extra_labels,
+            "tags": tag_names,
         },
         "ignored_filters": dropped,
         "unknown_location": result.unknown_location,
@@ -361,7 +383,7 @@ def find_candidates(ctx: ToolContext, args: dict) -> ToolResult:
 
 def candidate_profile(ctx: ToolContext, args: dict) -> ToolResult:
     candidate = _one_candidate(ctx.session, args)
-    profile = _candidate_out(candidate)
+    profile = with_candidate_tags(ctx.session, _candidate_out(candidate), candidate.id)
     matches = ctx.session.scalars(select(Match).where(Match.candidate_id == candidate.id)).all()
     ranked = sorted((_match_out(ctx.session, row) for row in matches), key=_coverage_sort, reverse=True)[:5]
     submissions = list_submissions(ctx.session, stage=None, scope="all", code=None, candidate_id=candidate.id, q="")
@@ -378,17 +400,19 @@ def candidate_profile(ctx: ToolContext, args: dict) -> ToolResult:
         "polygraph": POLY_LABELS.get(candidate.polygraph, candidate.polygraph or "Not on file"),
         "citizenship": profile["citizenship"],
         "summary": (profile["summary"] or "")[:600],
+        **({"tags": profile["tags"]} if "tags" in profile else {}),
         "best_matching_jobs": [
             {
                 "code": item["requisition_code"],
                 "title": item["title"],
+                "location": item["location"],
                 "mandatory_pct": item["mandatory_pct"],
                 "meets_bar": item["meets_bar"],
             }
             for item in ranked
         ],
         "submissions": [
-            {"id": str(row.id), "code": row.job.requisition_code, "title": row.job.title, "stage": row.stage, "salary_usd": row.salary_usd}
+            {"id": str(row.id), "code": row.job.requisition_code, "title": row.job.title, "location": row.job.location, "stage": row.stage, "salary_usd": row.salary_usd}
             for row in submissions
         ],
     }
@@ -403,6 +427,7 @@ def candidate_profile(ctx: ToolContext, args: dict) -> ToolResult:
 
 def find_jobs(ctx: ToolContext, args: dict) -> ToolResult:
     query = _str(args, "query")
+    tag_names, _dropped_tags = _named_tags(ctx, args)
     status = _str(args, "status").lower() or "open"
     if status not in {"open", "closed", "all"}:
         status = "open"
@@ -431,12 +456,20 @@ def find_jobs(ctx: ToolContext, args: dict) -> ToolResult:
         jobs = [job for job in jobs if job.needs_review]
     if _bool(args, "missing_description"):
         jobs = [job for job in jobs if not (job.description_text or "").strip()]
+    if tag_names:
+        allowed = ids_with_tags(ctx.session, "job", tag_names)
+        jobs = [job for job in jobs if job.id in allowed]
     counts = _submission_counts(ctx.session, [job.id for job in jobs])
-    rows = [_job_row(job, counts.get(job.id, 0)) for job in jobs]
+    job_tags = tags_for(ctx.session, "job", [job.id for job in jobs]) if is_admin(ctx.session) else {}
+    rows = [
+        _job_row(job, counts.get(job.id, 0), job_tags.get(job.id) if is_admin(ctx.session) else None) for job in jobs
+    ]
     for row in rows:
         if row["code"] in evidence:
             row["evidence"] = evidence[row["code"]]
     label = f"“{query}”" if query else f"{status} jobs"
+    if tag_names:
+        label += " · tagged " + ", ".join(tag_names)
     return ToolResult(
         data={"total": len(rows), "status": status, "jobs": rows[:25]},
         summary=f"{len(rows)} job{'s' if len(rows) != 1 else ''} · {label}",
@@ -447,7 +480,7 @@ def find_jobs(ctx: ToolContext, args: dict) -> ToolResult:
 
 def job_details(ctx: ToolContext, args: dict) -> ToolResult:
     job = _job(ctx.session, _str(args, "code"))
-    out = _job_out(job)
+    out = with_job_tags(ctx.session, _job_out(job), job.id)
     submissions = list_submissions(ctx.session, stage=None, scope="all", code=job.requisition_code, candidate_id=None, q="")
     data = {
         "code": out["requisition_code"],
@@ -463,6 +496,7 @@ def job_details(ctx: ToolContext, args: dict) -> ToolResult:
         "summary": out["summary"],
         "description_excerpt": (out["description_text"] or "")[:1500] or None,
         "posting_url": out["source_url"],
+        **({"tags": out["tags"]} if "tags" in out else {}),
         "submissions": [
             {"id": str(row.id), "candidate": row.candidate.full_name or row.candidate.original_filename, "stage": row.stage, "salary_usd": row.salary_usd}
             for row in submissions
@@ -492,6 +526,7 @@ def job_candidates(ctx: ToolContext, args: dict) -> ToolResult:
             "mandatory": f"{item['mandatory_hit']}/{item['mandatory_total']}",
             "desired": f"{item['desired_hit']}/{item['desired_total']}",
             "meets_bar": item["meets_bar"],
+            **({"tags": item["tags"]} if item.get("tags") else {}),
         }
         for item in ranked
     ]
@@ -500,6 +535,7 @@ def job_candidates(ctx: ToolContext, args: dict) -> ToolResult:
         data={
             "code": job.requisition_code,
             "title": job.title,
+            "location": job.location,
             "total_ranked": len(rows),
             "meets_bar": meets,
             "candidates": rows[:limit],
@@ -509,6 +545,8 @@ def job_candidates(ctx: ToolContext, args: dict) -> ToolResult:
             "type": "ranked",
             "title": f"Best fits · {job.requisition_code} {job.title}",
             "code": job.requisition_code,
+            "job_title": job.title,
+            "location": job.location,
             "total": len(rows),
             "rows": rows[:BLOCK_ROWS],
         },
@@ -527,6 +565,7 @@ def check_fit(ctx: ToolContext, args: dict) -> ToolResult:
     data = {
         "code": job.requisition_code,
         "title": job.title,
+        "location": job.location,
         "candidate_id": str(candidate.id),
         "candidate": review["candidate"]["full_name"] or candidate.original_filename,
         "mandatory_pct": None if pct is None else round(pct * 100),
@@ -560,10 +599,20 @@ def pipeline(ctx: ToolContext, args: dict) -> ToolResult:
     if _str(args, "candidate_id") or _str(args, "candidate_name"):
         candidate_id = _one_candidate(ctx.session, args).id
     try:
-        rows = list_submissions(ctx.session, stage=stage, scope=scope, code=code, candidate_id=candidate_id, q=_str(args, "text"))
+        tag_names, _dropped = _named_tags(ctx, args)
+        rows = list_submissions(
+            ctx.session,
+            stage=stage,
+            scope=scope,
+            code=code,
+            candidate_id=candidate_id,
+            q=_str(args, "text"),
+            tags=tag_names or None,
+        )
     except HTTPException as exc:
         raise ToolError(_detail_message(exc)) from exc
     cards = [_card(row) for row in rows]
+    stamp_submission_cards(ctx.session, cards, rows)
     counts = counts_by_stage(ctx.session)
     out = [
         {
@@ -572,10 +621,12 @@ def pipeline(ctx: ToolContext, args: dict) -> ToolResult:
             "candidate_id": card["candidate"]["id"],
             "code": card["job"]["requisition_code"],
             "title": card["job"]["title"],
+            "location": card["job"]["location"],
             "stage": card["stage_label"],
             "stage_key": card["stage"],
             "salary_usd": card["salary_usd"],
             "updated_at": (card["updated_at"] or "")[:10],
+            **({"tags": list(dict.fromkeys([*(card["candidate"].get("tags") or []), *(card["job"].get("tags") or [])]))} if is_admin(ctx.session) else {}),
         }
         for card in cards
     ]
@@ -809,6 +860,7 @@ TOOLS: list[Tool] = [
                 "clearance": {"type": "string", "enum": ["ts_sci", "ts", "secret", "public_trust", "any"], "description": "Minimum clearance on file."},
                 "polygraph": {"type": "string", "enum": ["full_scope", "ci", "any"]},
                 "name": {"type": "string", "description": "Look up candidates by name or email instead of filters."},
+                "tags": {**_STRINGS, "description": "Admin-only private tags the admin named, such as a prime contractor. Leave empty for a recruiter."},
             },
         },
         find_candidates,
@@ -838,6 +890,7 @@ TOOLS: list[Tool] = [
                 "status": {"type": "string", "enum": ["open", "closed", "all"]},
                 "needs_review": {"type": "boolean", "description": "Only jobs flagged for review."},
                 "missing_description": {"type": "boolean", "description": "Only jobs without a full description."},
+                "tags": {**_STRINGS, "description": "Admin-only private tags the admin named, such as a prime contractor. Leave query empty when the only ask is a tag."},
             },
         },
         find_jobs,
@@ -890,6 +943,7 @@ TOOLS: list[Tool] = [
                 "candidate_id": {"type": "string"},
                 "candidate_name": {"type": "string"},
                 "text": {"type": "string"},
+                "tags": {**_STRINGS, "description": "Admin-only private tags. A submission matches when the job or the candidate carries every tag."},
             },
         },
         pipeline,

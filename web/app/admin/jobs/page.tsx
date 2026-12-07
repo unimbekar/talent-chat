@@ -5,13 +5,15 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import { copyText } from "@/components/candidate-mail";
-import { ComposeMail } from "@/components/compose-email";
+import { CopyJobLink } from "@/components/copy-job-link";
+import { ComposeMail, ComposeManagerMail } from "@/components/compose-email";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { TagChips, TagEditor, TagSelect, hasTag, useTagCatalog } from "@/components/tags";
 import { useCan } from "@/lib/desk";
 import { reviewHref } from "@/lib/pipeline";
-import { candidateJobUrl, copyRich, escapeHtml, postingEmail } from "@/lib/posting";
+import { candidateJobUrl, candidateLinkLabel, copyRich, escapeHtml, postingEmail } from "@/lib/posting";
 import { Check, Copy } from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
 
@@ -36,6 +38,7 @@ type JobRow = {
   nice_to_have_skills: string[];
   clearance_required: string | null;
   polygraph_required: string | null;
+  tags?: string[];
 };
 
 type Screen = {
@@ -47,6 +50,7 @@ type HighlightPerson = {
   id: string;
   full_name: string | null;
   mandatory_pct: number;
+  tags?: string[];
 };
 
 type MatchRule = { top: number; minPct: number };
@@ -71,18 +75,14 @@ function fundingLabel(job: { funding: string | null }): string {
   return job.funding === "proposed" ? "Proposed" : "Funded";
 }
 
-function jobShareLabel(job: JobRow): string {
-  return [job.requisition_code, job.title || "Untitled", job.location || ""].filter(Boolean).join(" — ");
-}
-
 async function copyJobList(jobs: JobRow[]): Promise<void> {
-  const plain = jobs.map((job) => `${jobShareLabel(job)}\n${candidateJobUrl(job.requisition_code)}`).join("\n\n");
+  const plain = jobs.map((job) => `${candidateLinkLabel(job)}\n${candidateJobUrl(job.requisition_code)}`).join("\n\n");
   const html =
     "<ul>" +
     jobs
       .map((job) => {
         const href = escapeHtml(candidateJobUrl(job.requisition_code));
-        return `<li><a href="${href}">${escapeHtml(jobShareLabel(job))}</a></li>`;
+        return `<li><a href="${href}">${escapeHtml(candidateLinkLabel(job))}</a></li>`;
       })
       .join("") +
     "</ul>";
@@ -107,6 +107,8 @@ export default function JobsPage() {
   const canEdit = useCan("edit_jobs");
   const canDelete = useCan("delete");
   const canSettings = useCan("settings");
+  const catalog = useTagCatalog();
+  const [tag, setTag] = useState("");
   const [screen, setScreen] = useState<Screen | null>(null);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -120,7 +122,6 @@ export default function JobsPage() {
   const [listCopied, setListCopied] = useState(false);
   const [copiedCode, setCopiedCode] = useState("");
   const [highlights, setHighlights] = useState<Record<string, HighlightPerson[]>>({});
-  const [eligible, setEligible] = useState<Record<string, number>>({});
   const [matchRule, setMatchRule] = useState<MatchRule>({ top: 3, minPct: 75 });
   const [appliedRule, setAppliedRule] = useState<MatchRule | null>(null);
   const [skills, setSkills] = useState<Record<string, string>>({});
@@ -179,7 +180,6 @@ export default function JobsPage() {
       const current = appliedRef.current;
       if (current && (current.top !== fresh.top || current.minPct !== fresh.minPct)) {
         setHighlights({});
-        setEligible({});
         setRankReady(false);
       }
     }
@@ -202,14 +202,11 @@ export default function JobsPage() {
         return;
       }
       const map: Record<string, HighlightPerson[]> = {};
-      const totals: Record<string, number> = {};
       for (const row of data.jobs || []) {
         map[row.requisition_code] = row.matches || [];
-        totals[row.requisition_code] = asCount(row.eligible, (row.matches || []).length);
       }
       const rule = { top: asCount(data.top, fresh?.top ?? 3), minPct: asCount(data.min_pct, fresh?.minPct ?? 75) };
       setHighlights(map);
-      setEligible(totals);
       setMatchRule(rule);
       setAppliedRule(rule);
       setRankedSkills(payload);
@@ -397,12 +394,22 @@ export default function JobsPage() {
     }
   }
 
-  const openJobs = (screen?.jobs || [])
-    .filter((job) => job.status !== "closed")
-    .filter((job) => {
-      const haystack = `${job.requisition_code} ${job.external_req || ""} ${fundingLabel(job)} ${job.title || ""} ${job.location || ""}`.toLowerCase();
-      return haystack.includes(query.trim().toLowerCase());
-    });
+  function matchesJob(job: JobRow): boolean {
+    const haystack = `${job.requisition_code} ${job.external_req || ""} ${fundingLabel(job)} ${job.title || ""} ${job.location || ""} ${(job.tags || []).join(" ")}`.toLowerCase();
+    return haystack.includes(query.trim().toLowerCase()) && hasTag(job.tags, tag);
+  }
+
+  function setJobTags(code: string, tags: string[]) {
+    setScreen((current) =>
+      current
+        ? { ...current, jobs: current.jobs.map((job) => (job.requisition_code === code ? { ...job, tags } : job)) }
+        : current,
+    );
+  }
+
+  const openJobs = (screen?.jobs || []).filter((job) => job.status !== "closed").filter(matchesJob);
+  const closedJobs = (screen?.jobs || []).filter((job) => job.status === "closed" && !job.archived_at).filter(matchesJob);
+  const archivedJobs = (screen?.jobs || []).filter((job) => job.archived_at).filter(matchesJob);
   const skillsDirty = JSON.stringify(compactSkills(skills)) !== JSON.stringify(rankedSkills);
 
   function closeControl(job: JobRow) {
@@ -517,7 +524,7 @@ export default function JobsPage() {
               {openJobs.map((job) => (
                 <li key={job.requisition_code}>
                   <a href={candidateJobUrl(job.requisition_code)} target="_blank" rel="noopener noreferrer" className="text-pine underline">
-                    {jobShareLabel(job)}
+                    {candidateLinkLabel(job)}
                   </a>
                 </li>
               ))}
@@ -539,10 +546,11 @@ export default function JobsPage() {
         <input
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder="Filter by code, internal code, proposed, title, or city"
+          placeholder="Filter by code, internal code, proposed, title, city, or tag"
           aria-label="Filter jobs"
           className="field min-w-0 flex-1"
         />
+        <TagSelect value={tag} options={[...catalog, ...(screen?.jobs || []).flatMap((job) => job.tags || [])]} onChange={setTag} label="Prime or tag" />
         <Button type="button" variant={skillsDirty ? "default" : "outline"} disabled={ranking} onClick={() => void rankWith(skillsRef.current)}>
           {ranking ? "Ranking…" : "Re-rank all jobs"}
         </Button>
@@ -551,7 +559,7 @@ export default function JobsPage() {
         {ranking
           ? `Ranking at ${matchRule.minPct}% or above.`
           : rankReady
-            ? `Top ${appliedRule?.top ?? matchRule.top} at ${appliedRule?.minPct ?? matchRule.minPct}% or above.`
+            ? `Everyone at ${appliedRule?.minPct ?? matchRule.minPct}% or above.`
             : "Looking through résumés for each open job."}
         {canSettings && (
           <>
@@ -573,7 +581,7 @@ export default function JobsPage() {
                   <Link href={`/admin/jobs/${job.requisition_code}`} className="font-mono text-sm text-pine underline">
                     {job.requisition_code}
                   </Link>
-                  {job.external_req && <span className="font-mono text-sm text-ink/70">{job.external_req}</span>}
+                  {job.external_req && <span className="font-mono text-sm text-ink">({job.external_req})</span>}
                   <span className="text-xs text-ink/60">{fundingLabel(job)}</span>
                   {job.needs_review && <Badge>Needs review</Badge>}
                 </div>
@@ -581,6 +589,7 @@ export default function JobsPage() {
                   {job.title || "Untitled job"}
                 </Link>
                 <p className="text-xs text-ink/60">{job.location}</p>
+                <TagEditor kind="job" id={job.requisition_code} tags={job.tags || []} onChange={(tags) => setJobTags(job.requisition_code, tags)} />
               </div>
               <div className="flex flex-wrap items-start justify-end gap-2">
                 {closeControl(job)}
@@ -606,6 +615,7 @@ export default function JobsPage() {
                 {copiedCode === job.requisition_code ? <Check className="h-4 w-4" aria-hidden /> : <Copy className="h-4 w-4" aria-hidden />}
                 Copy for email
               </button>
+              <CopyJobLink code={job.requisition_code} title={job.title} location={job.location} />
               <Link href={`/admin/jobs/${job.requisition_code}#submissions`} className="text-pine underline">
                 {job.submission_count || 0} submitted
               </Link>
@@ -623,7 +633,7 @@ export default function JobsPage() {
             </div>
             <div className={`mt-3 border-t border-line pt-3 ${ranking && rankReady ? "opacity-70" : ""}`}>
               <p className="text-xs font-medium uppercase tracking-wide text-ink/50">
-                {ranking ? `Ranking · ${matchRule.minPct}% or above` : `Top matches · ${(appliedRule ?? matchRule).minPct}% or above`}
+                {ranking ? `Ranking · ${matchRule.minPct}% or above` : `Matches · ${(appliedRule ?? matchRule).minPct}% or above`}
               </p>
               {!rankReady ? (
                 <p className="mt-1 text-sm text-ink/60">Looking through résumés…</p>
@@ -642,6 +652,7 @@ export default function JobsPage() {
                         className="inline-flex max-w-full items-center gap-2 rounded-full border border-line bg-desk px-3 py-1 text-sm hover:border-pine"
                       >
                         <span className="truncate">{person.full_name || "Unnamed résumé"}</span>
+                        <TagChips tags={person.tags} />
                         <span className="font-medium text-pine">{Math.round(person.mandatory_pct * 100)}%</span>
                       </Link>
                       <ComposeMail
@@ -655,15 +666,14 @@ export default function JobsPage() {
                         job={{ requisition_code: job.requisition_code, title: job.title, location: job.location }}
                         paragraphs={job.posting_paragraphs}
                       />
+                      <ComposeManagerMail
+                        className="text-sm text-pine hover:underline"
+                        person={{ id: person.id, full_name: person.full_name }}
+                        job={{ requisition_code: job.requisition_code, title: job.title, location: job.location }}
+                      />
                     </li>
                   ))}
                 </ul>
-              )}
-              {rankReady && (eligible[job.requisition_code] || 0) > (highlights[job.requisition_code] || []).length && (
-                <p className="mt-1 text-xs text-ink/60">
-                  {(highlights[job.requisition_code] || []).length} of {eligible[job.requisition_code]} at {(appliedRule ?? matchRule).minPct}% or above.
-                  {canSettings ? " Raise Top matches in Settings to see more." : ""}
-                </p>
               )}
               <label className="mt-3 flex items-center gap-2 text-sm">
                 <span className="shrink-0 text-ink/70">Must have</span>
@@ -693,27 +703,26 @@ export default function JobsPage() {
           </Button>
         </div>
       )}
-      {(screen?.jobs || []).some((job) => job.status === "closed" && !job.archived_at) && (
+      {closedJobs.length > 0 && (
         <section className="text-sm text-ink/70">
           <h2 className="font-medium text-ink">Closed jobs</h2>
           <ul className="mt-2 flex flex-col gap-2">
-            {screen?.jobs
-              .filter((job) => job.status === "closed" && !job.archived_at)
-              .map((job) => (
+            {closedJobs.map((job) => (
                 <li key={job.requisition_code}>
                   <Link href={`/admin/jobs/${job.requisition_code}#details`} className="font-mono text-pine underline">
                     {job.requisition_code}
                   </Link>
-                  {job.external_req ? <span className="font-mono"> {job.external_req}</span> : null}{" "}
+                  {job.external_req ? <span className="font-mono"> ({job.external_req})</span> : null}{" "}
                   <Link href={`/admin/jobs/${job.requisition_code}#details`} className="text-pine underline">
                     {job.title || "Untitled job"}
                   </Link>
                   {" · "}
-                  {job.location} · {fundingLabel(job)} · closed
+                  {job.location} · {fundingLabel(job)} · closed <TagChips tags={job.tags} />
                   {" · "}
                   <Link href={`/admin/jobs/${job.requisition_code}#details`} className="text-pine underline">
                     Details
                   </Link>
+                  <CopyJobLink code={job.requisition_code} title={job.title} location={job.location} />
                   <p className="text-ink">{job.close_note || "No note was saved."}</p>
                   {(canEdit || canDelete) && (
                     <div className="mt-1 flex flex-wrap items-center gap-2">
@@ -738,24 +747,24 @@ export default function JobsPage() {
           </ul>
         </section>
       )}
-      {(screen?.jobs || []).some((job) => job.archived_at) && (
+      {archivedJobs.length > 0 && (
         <section className="text-sm text-ink/70">
           <h2 className="font-medium text-ink">Archived jobs</h2>
           <p className="mt-1">These stay closed. A recrawl does not open them.</p>
           <ul className="mt-2 flex flex-col gap-2">
-            {screen?.jobs
-              .filter((job) => job.archived_at)
-              .map((job) => (
+            {archivedJobs.map((job) => (
                 <li key={job.requisition_code}>
                   <Link href={`/admin/jobs/${job.requisition_code}#details`} className="font-mono text-pine underline">
                     {job.requisition_code}
                   </Link>
-                  {job.external_req ? <span className="font-mono"> {job.external_req}</span> : null}{" "}
+                  {job.external_req ? <span className="font-mono"> ({job.external_req})</span> : null}{" "}
                   <Link href={`/admin/jobs/${job.requisition_code}#details`} className="text-pine underline">
                     {job.title || "Untitled job"}
                   </Link>
                   {" · "}
-                  {job.location} · {fundingLabel(job)} · archived
+                  {job.location} · {fundingLabel(job)} · archived <TagChips tags={job.tags} />
+                  {" · "}
+                  <CopyJobLink code={job.requisition_code} title={job.title} location={job.location} />
                   <p className="text-ink">{job.close_note || "No note was saved."}</p>
                   {(canEdit || canDelete) && (
                     <div className="mt-1 flex flex-wrap items-center gap-2">

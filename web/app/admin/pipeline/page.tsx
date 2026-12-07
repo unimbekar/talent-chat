@@ -5,7 +5,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import { BurdenChip } from "@/components/burden/burden-chip";
-import { ComposeMail } from "@/components/compose-email";
+import { TagChips, TagSelect, useTagCatalog } from "@/components/tags";
+import { ComposeMail, ComposeManagerMail } from "@/components/compose-email";
+import { CopyJobLink } from "@/components/copy-job-link";
 import { SubmissionForm } from "@/components/submission-form";
 import { StageBadge } from "@/components/stage-badge";
 import { Button } from "@/components/ui/button";
@@ -28,6 +30,8 @@ export default function PipelinePage() {
   const [stage, setStage] = useState("");
   const [scope, setScope] = useState<"active" | "closed" | "all">("active");
   const [query, setQuery] = useState("");
+  const [tag, setTag] = useState("");
+  const catalog = useTagCatalog();
   const [composer, setComposer] = useState(false);
   const [error, setError] = useState("");
   const [confirmId, setConfirmId] = useState<string | null>(null);
@@ -39,6 +43,7 @@ export default function PipelinePage() {
     if (stage) params.set("stage", stage);
     else params.set("scope", scope);
     if (query.trim()) params.set("q", query.trim());
+    if (tag) params.set("tag", tag);
     const handle = window.setTimeout(() => {
       fetch(`/api/admin/pipeline?${params}`).then(async (response) => {
         if (response.status === 401) {
@@ -54,7 +59,7 @@ export default function PipelinePage() {
       });
     }, 180);
     return () => window.clearTimeout(handle);
-  }, [stage, scope, query, router, composer, reloadKey]);
+  }, [stage, scope, query, tag, router, composer, reloadKey]);
 
   async function removeSubmission(id: string) {
     setDeleting(true);
@@ -156,7 +161,15 @@ export default function PipelinePage() {
         </span>
       </div>
 
-      <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by name, email, job code, or title" aria-label="Search submissions" />
+      <div className="flex flex-wrap items-end gap-3">
+        <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by name, email, job code, title, or tag" aria-label="Search submissions" className="min-w-0 flex-1" />
+        <TagSelect
+          value={tag}
+          options={[...catalog, ...(board?.submissions || []).flatMap((row) => [...(row.job.tags || []), ...(row.candidate.tags || [])])]}
+          onChange={setTag}
+          label="Prime or tag"
+        />
+      </div>
       {error && <p className="text-sm text-red-700">{error}</p>}
 
       {sameJob && rows.length > 1 && (
@@ -170,6 +183,7 @@ export default function PipelinePage() {
               {rows.length > 25 ? " of these" : ""}
             </Link>
           </Button>
+          <CopyJobLink code={rows[0].job.requisition_code} title={rows[0].job.title} location={rows[0].job.location} />
         </div>
       )}
 
@@ -189,6 +203,10 @@ export default function PipelinePage() {
                 <span className="mt-0.5 block truncate text-sm text-ink/65">
                   <span className="font-mono text-pine">{row.job.requisition_code}</span> · {row.job.title || "Untitled job"} · {row.job.location || "No city"}
                 </span>
+                <span className="mt-1 flex flex-wrap gap-1">
+                  <TagChips tags={row.job.tags} />
+                  <TagChips tags={row.candidate.tags} />
+                </span>
                 <span className="mt-1 block text-xs text-ink/50">
                   Updated {when(row.updated_at)}
                   {row.comment_count ? ` · ${row.comment_count} ${row.comment_count === 1 ? "comment" : "comments"}` : ""}
@@ -197,6 +215,7 @@ export default function PipelinePage() {
                   <Button asChild size="sm">
                     <Link href={reviewHref(row.job.requisition_code, row.candidate.id)}>Review</Link>
                   </Button>
+                  <CopyJobLink code={row.job.requisition_code} title={row.job.title} location={row.job.location} />
                   <Link href={resumeUpdateHref(row.job.requisition_code, row.candidate.id)} className="text-sm text-pine hover:underline">
                     Update résumé
                   </Link>
@@ -209,6 +228,11 @@ export default function PipelinePage() {
                       mandatory_pct: null,
                       meets_bar: false,
                     }}
+                    job={row.job}
+                  />
+                  <ComposeManagerMail
+                    className="text-sm text-pine hover:underline"
+                    person={{ id: row.candidate.id, full_name: row.candidate.full_name, location: row.candidate.location }}
                     job={row.job}
                   />
                   <Link href={`/admin/submissions/${row.id}`} className="text-sm text-pine hover:underline">

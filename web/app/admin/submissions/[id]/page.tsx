@@ -5,7 +5,9 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 
 import { BackButton } from "@/components/back-button";
-import { ComposeMail } from "@/components/compose-email";
+import { TagChips } from "@/components/tags";
+import { ComposeMail, ComposeManagerMail } from "@/components/compose-email";
+import { CopyJobLink } from "@/components/copy-job-link";
 import { BurdenCalculator } from "@/components/burden/burden-calculator";
 import { BurdenChip } from "@/components/burden/burden-chip";
 import type { BurdenInputs, SavedBurden } from "@/lib/burden";
@@ -221,11 +223,16 @@ export default function SubmissionPage() {
             <p className="text-sm text-ink/65">
               {row.job.location || "No city"} · submitted {whenExact(row.created_at)}
             </p>
+            <p className="mt-2 flex flex-wrap gap-1">
+              <TagChips tags={row.candidate.tags} />
+              <TagChips tags={row.job.tags} />
+            </p>
           </div>
           <div className="flex w-full flex-wrap items-center gap-2">
             <Button asChild size="sm">
               <Link href={reviewHref(row.job.requisition_code, row.candidate.id)}>Review</Link>
             </Button>
+            <CopyJobLink code={row.job.requisition_code} title={row.job.title} location={row.job.location} />
             <ComposeMail
               className="text-sm font-medium text-pine hover:underline"
               person={{
@@ -235,6 +242,11 @@ export default function SubmissionPage() {
                 mandatory_pct: null,
                 meets_bar: false,
               }}
+              job={row.job}
+            />
+            <ComposeManagerMail
+              className="text-sm font-medium text-pine hover:underline"
+              person={{ id: row.candidate.id, full_name: row.candidate.full_name, location: row.candidate.location }}
               job={row.job}
             />
             <Button asChild size="sm" variant="outline">

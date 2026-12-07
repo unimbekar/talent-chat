@@ -60,7 +60,6 @@ export default function SettingsPage() {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState("");
   const [copied, setCopied] = useState(false);
-  const [matchTop, setMatchTop] = useState("3");
   const [matchMin, setMatchMin] = useState("75");
 
   useEffect(() => {
@@ -84,7 +83,6 @@ export default function SettingsPage() {
       const data = (await response.json()) as DeskSettings;
       setDesk(data);
       setChat(data.chat_model);
-      setMatchTop(String(data.job_match_top ?? 3));
       setMatchMin(String(data.job_match_min_pct ?? 75));
       document.documentElement.dataset.theme = data.theme;
     }
@@ -97,20 +95,13 @@ export default function SettingsPage() {
   function apply(data: DeskSettings) {
     setDesk(data);
     setChat(data.chat_model);
-    setMatchTop(String(data.job_match_top ?? 3));
     setMatchMin(String(data.job_match_min_pct ?? 75));
     document.documentElement.dataset.theme = data.theme;
   }
 
   async function saveMatches(event: FormEvent) {
     event.preventDefault();
-    const top = Number(matchTop);
     const minimum = Number(matchMin);
-    if (!Number.isInteger(top) || top < 1 || top > 10) {
-      setError("Top matches is a whole number from 1 to 10.");
-      setNotice("");
-      return;
-    }
     if (!Number.isInteger(minimum) || minimum < 50 || minimum > 100) {
       setError("Minimum match is a whole percent from 50 to 100.");
       setNotice("");
@@ -123,7 +114,7 @@ export default function SettingsPage() {
       const response = await fetch("/api/admin/settings", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ job_match_top: top, job_match_min_pct: minimum }),
+        body: JSON.stringify({ job_match_min_pct: minimum }),
       });
       const data = await response.json();
       if (!response.ok) {
@@ -131,7 +122,7 @@ export default function SettingsPage() {
         return;
       }
       apply(data);
-      setNotice(`The Jobs page now shows the top ${data.job_match_top} people at ${data.job_match_min_pct}% or above.`);
+      setNotice(`The Jobs page now lists everyone at ${data.job_match_min_pct}% or above.`);
     } finally {
       setBusy("");
     }
@@ -283,21 +274,9 @@ export default function SettingsPage() {
       <section className="panel mt-6 p-5 sm:p-6">
         <h2 className="text-lg font-medium tracking-tight">Job list matches</h2>
         <p className="mt-1 text-sm leading-6 text-ink/60">
-          Each open job shows this many people when they cover at least this share of the mandatory lines. The Jobs page picks the new numbers up the next time it ranks.
+          Each open job lists everyone who covers at least this share of the mandatory lines. The Jobs page picks the new number up the next time it ranks.
         </p>
-        <form onSubmit={saveMatches} className="mt-5 grid gap-4 sm:grid-cols-[8rem_8rem_auto] sm:items-end">
-          <div>
-            <Label htmlFor="match-top">Top matches</Label>
-            <Input
-              id="match-top"
-              className="mt-1.5"
-              inputMode="numeric"
-              min={1}
-              max={10}
-              value={matchTop}
-              onChange={(event) => setMatchTop(event.target.value)}
-            />
-          </div>
+        <form onSubmit={saveMatches} className="mt-5 grid gap-4 sm:grid-cols-[8rem_auto] sm:items-end">
           <div>
             <Label htmlFor="match-min">Minimum %</Label>
             <Input

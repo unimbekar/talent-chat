@@ -272,6 +272,31 @@ class ResumeUpdate(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class DeskTag(Base):
+    """A private label an admin puts on jobs and candidates. Recruiters never see these."""
+
+    __tablename__ = "desk_tags"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    name: Mapped[str] = mapped_column(Text)
+    name_key: Mapped[str] = mapped_column(Text, unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class JobTag(Base):
+    __tablename__ = "job_tags"
+
+    job_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), primary_key=True)
+    tag_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("desk_tags.id", ondelete="CASCADE"), primary_key=True, index=True)
+
+
+class CandidateTag(Base):
+    __tablename__ = "candidate_tags"
+
+    candidate_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("candidates.id", ondelete="CASCADE"), primary_key=True)
+    tag_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("desk_tags.id", ondelete="CASCADE"), primary_key=True, index=True)
+
+
 class SkillSynonym(Base):
     __tablename__ = "skill_synonyms"
 

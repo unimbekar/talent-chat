@@ -6,8 +6,10 @@ import { useParams, useRouter } from "next/navigation";
 import { Download, Mail, MessageSquare, Phone } from "lucide-react";
 
 import { BackButton } from "@/components/back-button";
+import { TagChips, TagEditor } from "@/components/tags";
 import { CommentThread } from "@/components/comment-thread";
-import { ComposeMail } from "@/components/compose-email";
+import { ComposeMail, ComposeManagerMail } from "@/components/compose-email";
+import { CopyJobLink } from "@/components/copy-job-link";
 import { useCan } from "@/lib/desk";
 import { SubmissionForm } from "@/components/submission-form";
 import { StageBadge } from "@/components/stage-badge";
@@ -26,6 +28,7 @@ type Profile = {
   clearance: string | null;
   original_filename: string | null;
   has_file: boolean;
+  tags?: string[];
 };
 
 export default function CandidateProfilePage() {
@@ -127,6 +130,12 @@ export default function CandidateProfilePage() {
           <p className="page-lead">
             {[profile.email, profile.phone, profile.location, profile.titles.join(", ")].filter(Boolean).join(" · ") || "No contact details on file yet."}
           </p>
+          <TagEditor
+            kind="candidate"
+            id={profile.id}
+            tags={profile.tags || []}
+            onChange={(tags) => setProfile({ ...profile, tags })}
+          />
           {(profile.phone || profile.email) && (
             <div className="mt-3 flex flex-wrap gap-2">
               {profile.phone && (
@@ -221,6 +230,10 @@ export default function CandidateProfilePage() {
                   </span>
                   <span className="block text-xs text-ink/60">
                     {row.job.location || "No city"} · {row.job.status} · updated {when(row.updated_at)}
+                    <span className="ml-2 inline-flex flex-wrap gap-1 align-middle">
+                      <TagChips tags={row.job.tags} />
+                      <TagChips tags={row.candidate.tags} />
+                    </span>
                   </span>
                 </Link>
                 <span className="text-sm text-ink/70">{money(row.salary_usd)}</span>
@@ -228,6 +241,7 @@ export default function CandidateProfilePage() {
                 <Button asChild size="sm">
                   <Link href={reviewHref(row.job.requisition_code, profile.id)}>Review</Link>
                 </Button>
+                <CopyJobLink code={row.job.requisition_code} title={row.job.title} location={row.job.location} />
                 <ComposeMail
                   className="text-sm font-medium text-pine hover:underline"
                   person={{
@@ -237,6 +251,11 @@ export default function CandidateProfilePage() {
                     mandatory_pct: null,
                     meets_bar: false,
                   }}
+                  job={row.job}
+                />
+                <ComposeManagerMail
+                  className="text-sm font-medium text-pine hover:underline"
+                  person={{ id: profile.id, full_name: profile.full_name, location: profile.location }}
                   job={row.job}
                 />
               </div>

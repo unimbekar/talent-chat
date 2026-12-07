@@ -6,10 +6,12 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Download, FilePenLine } from "lucide-react";
 
 import { BackButton } from "@/components/back-button";
+import { CopyJobLink } from "@/components/copy-job-link";
+import { ComposeManagerMail } from "@/components/compose-email";
 import { Button } from "@/components/ui/button";
 import { resumeFileUrl } from "@/lib/pipeline";
 
-type JobOption = { requisition_code: string; title: string | null; status: string };
+type JobOption = { requisition_code: string; title: string | null; location?: string | null; status: string };
 type Person = { id: string; full_name: string | null; original_filename: string | null; email: string | null };
 type Missing = { line: string; kind: string; justification: string; ready: boolean };
 type UpdateView = {
@@ -227,6 +229,15 @@ function ResumeUpdatePage() {
               </option>
             ))}
           </select>
+          {draftJob && (
+            <span className="mt-2 block">
+              <CopyJobLink
+                code={draftJob}
+                title={view?.job.requisition_code === draftJob ? view.job.title : jobs.find((item) => item.requisition_code === draftJob)?.title}
+                location={view?.job.requisition_code === draftJob ? view.job.location : jobs.find((item) => item.requisition_code === draftJob)?.location}
+              />
+            </span>
+          )}
         </label>
         <div className="relative text-sm">
           Résumé
@@ -273,11 +284,19 @@ function ResumeUpdatePage() {
           <p className="mt-2 text-sm text-ink/70">
             Every listed requirement for {view.job.requisition_code} is already on this résumé. There is nothing to justify.
           </p>
-          {view.has_file && (
-            <a href={resumeFileUrl(view.candidate.id, true)} className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-pine hover:underline">
-              <Download className="size-4" /> Download the original résumé
-            </a>
-          )}
+          <div className="mt-3 flex flex-wrap items-center gap-3">
+            {view.has_file && (
+              <a href={resumeFileUrl(view.candidate.id, true)} className="inline-flex items-center gap-1 text-sm font-medium text-pine hover:underline">
+                <Download className="size-4" /> Download the original résumé
+              </a>
+            )}
+            <ComposeManagerMail
+              className="text-sm font-medium text-pine hover:underline"
+              person={{ id: view.candidate.id, full_name: view.candidate.full_name }}
+              job={view.job}
+            />
+            <CopyJobLink code={view.job.requisition_code} title={view.job.title} location={view.job.location} />
+          </div>
         </section>
       )}
 
@@ -288,6 +307,7 @@ function ResumeUpdatePage() {
               <Link href={`/admin/review?job=${encodeURIComponent(view.job.requisition_code)}&candidate=${view.candidate.id}`} className="font-mono text-sm text-pine hover:underline">
                 {view.job.requisition_code}
               </Link>
+              <CopyJobLink code={view.job.requisition_code} title={view.job.title} location={view.job.location} />
               <h2 className="font-serif text-2xl">{view.candidate.full_name || "Unnamed résumé"}</h2>
               <p className="text-sm text-ink/65">
                 {view.job.title || "Untitled job"} · {written} of {view.missing.length} justifications written
@@ -308,6 +328,11 @@ function ResumeUpdatePage() {
               <Button type="button" size="sm" onClick={download} disabled={downloading || dirty || !view.complete}>
                 <Download /> {downloading ? "Building…" : "Download updated résumé"}
               </Button>
+              <ComposeManagerMail
+                className="text-sm font-medium text-pine hover:underline"
+                person={{ id: view.candidate.id, full_name: view.candidate.full_name }}
+                job={view.job}
+              />
             </div>
           </div>
           {message && <p className="text-sm text-pine">{message}</p>}

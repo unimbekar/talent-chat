@@ -3,7 +3,8 @@
 import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
 
-import { ComposeMail } from "@/components/compose-email";
+import { ComposeMail, ComposeManagerMail } from "@/components/compose-email";
+import { CopyJobLink } from "@/components/copy-job-link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -192,19 +193,24 @@ export function SubmissionForm({ jobCode, candidateId, candidateName, onCreated 
           </label>
           <div className="mt-1 max-h-40 overflow-auto rounded-lg border border-line">
             {jobChoices.slice(0, 8).map((job) => (
-              <label key={job.requisition_code} className="flex cursor-pointer items-start gap-2 border-b border-line px-3 py-2 text-sm last:border-0 hover:bg-desk">
-                <input
-                  type="radio"
-                  name="submission-job"
-                  className="mt-1"
-                  checked={pickedJob === job.requisition_code}
-                  onChange={() => setPickedJob(job.requisition_code)}
-                />
-                <span>
-                  <span className="font-mono text-pine">{job.requisition_code}</span> {job.title}
-                  <span className="block text-xs text-ink/55">{job.location}</span>
+              <div key={job.requisition_code} className="flex items-start gap-2 border-b border-line last:border-0 hover:bg-desk">
+                <label className="flex flex-1 cursor-pointer items-start gap-2 px-3 py-2 text-sm">
+                  <input
+                    type="radio"
+                    name="submission-job"
+                    className="mt-1"
+                    checked={pickedJob === job.requisition_code}
+                    onChange={() => setPickedJob(job.requisition_code)}
+                  />
+                  <span>
+                    <span className="font-mono text-pine">{job.requisition_code}</span> {job.title}
+                    <span className="block text-xs text-ink/55">{job.location}</span>
+                  </span>
+                </label>
+                <span className="py-2 pr-3">
+                  <CopyJobLink dense code={job.requisition_code} title={job.title} location={job.location} />
                 </span>
-              </label>
+              </div>
             ))}
             {jobChoices.length === 0 && <p className="px-3 py-3 text-sm text-ink/60">No open job matches that filter.</p>}
           </div>
@@ -231,9 +237,19 @@ export function SubmissionForm({ jobCode, candidateId, candidateName, onCreated 
             <Link href={reviewHref(sent.job, sent.candidate)} className="font-medium text-pine hover:underline">
               Review this match
             </Link>
+            <CopyJobLink
+              code={sent.job}
+              title={jobChoices.find((job) => job.requisition_code === sent.job)?.title}
+              location={jobChoices.find((job) => job.requisition_code === sent.job)?.location}
+            />
             <ComposeMail
               className="font-medium text-pine hover:underline"
               person={{ id: sent.candidate, full_name: sent.name, mandatory_pct: null, meets_bar: false }}
+              job={{ requisition_code: sent.job, title: null, location: null }}
+            />
+            <ComposeManagerMail
+              className="font-medium text-pine hover:underline"
+              person={{ id: sent.candidate, full_name: sent.name }}
               job={{ requisition_code: sent.job, title: null, location: null }}
             />
             {sent.id && (
@@ -260,6 +276,11 @@ export function SubmissionForm({ jobCode, candidateId, candidateName, onCreated 
             <Link href={reviewHref(existing.job, existing.candidate)} className="text-sm text-pine underline">
               Review
             </Link>
+            <CopyJobLink
+              code={existing.job}
+              title={jobChoices.find((job) => job.requisition_code === existing.job)?.title}
+              location={jobChoices.find((job) => job.requisition_code === existing.job)?.location}
+            />
             <ComposeMail
               className="text-sm text-pine underline"
               person={{
@@ -268,6 +289,15 @@ export function SubmissionForm({ jobCode, candidateId, candidateName, onCreated 
                 email: picked?.email,
                 mandatory_pct: null,
                 meets_bar: false,
+              }}
+              job={{ requisition_code: existing.job, title: null, location: null }}
+            />
+            <ComposeManagerMail
+              className="text-sm text-pine underline"
+              person={{
+                id: existing.candidate,
+                full_name: picked ? personName(picked) : candidateName || null,
+                location: picked?.location,
               }}
               job={{ requisition_code: existing.job, title: null, location: null }}
             />

@@ -4,7 +4,8 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 
-import { ComposeEmail } from "@/components/compose-email";
+import { ComposeEmail, ComposeManagerMail } from "@/components/compose-email";
+import { TagChips, TagEditor, TagSelect, hasTag, useTagCatalog } from "@/components/tags";
 import { JobSubmissions, type SubmissionIndex } from "@/components/job-submissions";
 import { LinkedInSource } from "@/components/linkedin-source";
 import { Badge } from "@/components/ui/badge";
@@ -13,6 +14,7 @@ import { BackButton } from "@/components/back-button";
 import { CandidateMailBar, copyText, selectedEmails, shown } from "@/components/candidate-mail";
 import { Check, Copy, Download } from "lucide-react";
 import { candidateJobUrl, copyRich, postingBlocks, postingEmail } from "@/lib/posting";
+import { CopyJobLink } from "@/components/copy-job-link";
 
 import { downloadCsv, percent } from "@/lib/csv";
 import { useCan } from "@/lib/desk";
@@ -37,6 +39,7 @@ type JobCandidate = {
   desired_total: number;
   meets_bar: boolean;
   matched_lines?: string[];
+  tags?: string[];
 };
 
 type JobDetail = {
@@ -60,6 +63,7 @@ type JobDetail = {
   clearance_required: string | null;
   polygraph_required: string | null;
   source_url: string | null;
+  tags?: string[];
 };
 
 export default function JobDetailPage() {
@@ -67,6 +71,8 @@ export default function JobDetailPage() {
   const router = useRouter();
   const canEdit = useCan("edit_jobs");
   const canDelete = useCan("delete");
+  const catalog = useTagCatalog();
+  const [candidateTag, setCandidateTag] = useState("");
   const code = decodeURIComponent(params.code);
   const [job, setJob] = useState<JobDetail | null>(null);
   const [location, setLocation] = useState("");
@@ -147,7 +153,8 @@ export default function JobDetailPage() {
 
   function toggleAll() {
     setCopiedSel(false);
-    setSelected(candidates.every((candidate) => selected.has(candidate.id)) ? new Set() : new Set(candidates.map((candidate) => candidate.id)));
+    const shown = candidates.filter((candidate) => hasTag(candidate.tags, candidateTag));
+    setSelected(shown.every((candidate) => selected.has(candidate.id)) ? new Set() : new Set(shown.map((candidate) => candidate.id)));
   }
 
   function copySelected() {
@@ -386,6 +393,8 @@ export default function JobDetailPage() {
     return <p className="text-sm">Loading job…</p>;
   }
 
+  const shownCandidates = candidates.filter((candidate) => hasTag(candidate.tags, candidateTag));
+
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -398,17 +407,19 @@ export default function JobDetailPage() {
           </div>
           <p className="mt-2 font-mono text-sm text-pine">
             {job.requisition_code}
-            {job.external_req ? <span className="text-ink/70"> · {job.external_req}</span> : null}
+            {job.external_req ? <span className="text-ink"> ({job.external_req})</span> : null}
           </p>
           <h1 className="page-title">{job.title}</h1>
           <p className="text-sm text-ink/70">
             {job.location} · {job.funding === "proposed" ? "Proposed" : "Funded"} · {job.status} · {job.description_source}
           </p>
+          <TagEditor kind="job" id={job.requisition_code} tags={job.tags || []} onChange={(tags) => setJob({ ...job, tags })} />
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button asChild size="sm">
             <Link href={reviewHref(job.requisition_code)}>Review candidates</Link>
           </Button>
+          <CopyJobLink code={job.requisition_code} title={job.title} location={job.location} />
           {job.needs_review && <Badge>Needs review</Badge>}
         </div>
       </div>
@@ -419,25 +430,28 @@ export default function JobDetailPage() {
             <h2 className="font-serif text-xl">Job details</h2>
             <p className="page-lead">The same description candidates read before they apply.</p>
           </div>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            aria-label="Copy the job description for email"
-            onClick={() => {
-              const email = postingEmail({
-                title: job.title,
-                location: job.location,
-                code: job.requisition_code,
-                paragraphs: job.posting_paragraphs || [],
-                applyUrl: candidateJobUrl(job.requisition_code),
-              });
-              void copyRich(email.plain, email.html).then(() => setCopiedPosting(true));
-            }}
-          >
-            {copiedPosting ? <Check className="h-4 w-4" aria-hidden /> : <Copy className="h-4 w-4" aria-hidden />}
-            {copiedPosting ? "Copied" : "Copy for email"}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              aria-label="Copy the job description for email"
+              onClick={() => {
+                const email = postingEmail({
+                  title: job.title,
+                  location: job.location,
+                  code: job.requisition_code,
+                  paragraphs: job.posting_paragraphs || [],
+                  applyUrl: candidateJobUrl(job.requisition_code),
+                });
+                void copyRich(email.plain, email.html).then(() => setCopiedPosting(true));
+              }}
+            >
+              {copiedPosting ? <Check className="h-4 w-4" aria-hidden /> : <Copy className="h-4 w-4" aria-hidden />}
+              {copiedPosting ? "Copied" : "Copy for email"}
+            </Button>
+            <CopyJobLink code={job.requisition_code} title={job.title} location={job.location} />
+          </div>
         </div>
         {job.description_note && <p className="mt-2 text-sm">{job.description_note}</p>}
         {(job.posting_paragraphs || []).length === 0 ? (
@@ -578,12 +592,22 @@ export default function JobDetailPage() {
       <JobSubmissions code={code} reload={submissionReload} onIndex={setSubmitted} />
 
       <section id="candidates" className="scroll-mt-6 panel p-4">
-        <h2 className="font-serif text-xl">Matching candidates</h2>
-        <p className="page-lead">Résumés that cover at least 50% of the mandatory lines. A strong match covers at least 90%.</p>
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h2 className="font-serif text-xl">Matching candidates</h2>
+            <p className="page-lead">Résumés that cover at least 50% of the mandatory lines. A strong match covers at least 90%.</p>
+          </div>
+          <TagSelect
+            value={candidateTag}
+            options={[...catalog, ...candidates.flatMap((candidate) => candidate.tags || [])]}
+            onChange={setCandidateTag}
+            label="Candidate tag"
+          />
+        </div>
         <CandidateMailBar
-          total={candidates.length}
+          total={shownCandidates.length}
           selectedCount={selected.size}
-          allSelected={candidates.length > 0 && candidates.every((candidate) => selected.has(candidate.id))}
+          allSelected={shownCandidates.length > 0 && shownCandidates.every((candidate) => selected.has(candidate.id))}
           onToggleAll={toggleAll}
           onCopy={copySelected}
           copied={copiedSel}
@@ -608,7 +632,7 @@ export default function JobDetailPage() {
                 downloadCsv(
                   `matches-${job.requisition_code}.csv`,
                   ["Name", "Email", "Location", "Mandatory", "Desired", "Strong match", "File"],
-                  candidates.map((candidate) => [
+                  shownCandidates.map((candidate) => [
                     candidate.full_name,
                     candidate.email,
                     candidate.location,
@@ -626,8 +650,12 @@ export default function JobDetailPage() {
         </div>
         <div className="mt-3 flex flex-col gap-2">
           {!candidatesLoaded && <p className="text-sm text-ink/60">Scoring résumés against this job…</p>}
-          {candidatesLoaded && candidates.length === 0 && <p className="text-sm text-ink/60">No résumé covers at least 50% of the mandatory lines.</p>}
-          {candidates.map((candidate) => {
+          {candidatesLoaded && shownCandidates.length === 0 && (
+            <p className="text-sm text-ink/60">
+              {candidateTag ? "No matching résumé has that tag." : "No résumé covers at least 50% of the mandatory lines."}
+            </p>
+          )}
+          {shownCandidates.map((candidate) => {
             const existing = submitted[candidate.id];
             return (
             <article key={candidate.id} className={`rounded-lg border px-3 py-3 ${candidate.meets_bar ? "border-pine" : "border-line"}`}>
@@ -641,7 +669,10 @@ export default function JobDetailPage() {
                     onChange={() => toggle(candidate.id)}
                   />
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-medium">{candidate.full_name || "Unnamed résumé"}</p>
+                    <p className="flex flex-wrap items-center gap-2 truncate text-sm font-medium">
+                      {candidate.full_name || "Unnamed résumé"}
+                      <TagChips tags={candidate.tags} />
+                    </p>
                     <p className="truncate text-xs text-ink/60">{candidate.original_filename || "No file name"}</p>
                     <p className="mt-1 text-xs text-ink/80">Email: {shown(candidate.email)}</p>
                     <p className="text-xs text-ink/80">Location: {shown(candidate.location)}</p>
@@ -687,6 +718,11 @@ export default function JobDetailPage() {
                   >
                     Compose Email
                   </button>
+                  <ComposeManagerMail
+                    className="text-pine hover:underline"
+                    person={{ id: candidate.id, full_name: candidate.full_name, location: candidate.location }}
+                    job={job}
+                  />
                   <Link href={`/admin/match?id=${candidate.id}`} className="text-pine hover:underline">
                     Open résumé
                   </Link>

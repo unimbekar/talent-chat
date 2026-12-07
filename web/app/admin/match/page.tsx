@@ -10,7 +10,9 @@ import { useCan } from "@/lib/desk";
 import { readCache, writeCache } from "@/lib/page-cache";
 import { outreachBody, outreachSubject } from "@/lib/outreach";
 import { resumeFileUrl } from "@/lib/pipeline";
-import { ComposeEmail } from "@/components/compose-email";
+import { ComposeEmail, ComposeManagerMail } from "@/components/compose-email";
+import { CopyJobLink } from "@/components/copy-job-link";
+import { TagChips, TagEditor } from "@/components/tags";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -30,6 +32,7 @@ type Profile = {
   citizenship: string | null;
   summary: string | null;
   has_file?: boolean;
+  tags?: string[];
 };
 type MatchRow = {
   requisition_code: string;
@@ -46,6 +49,7 @@ type MatchRow = {
   required_matched: string[];
   required_missing: string[];
   meets_bar: boolean;
+  tags?: string[];
 };
 
 export default function MatchRoute() {
@@ -333,6 +337,11 @@ function MatchPage() {
               <Field label="Email" value={profile.email || ""} onChange={(value) => setProfile({ ...profile, email: value })} />
               <Field label="Phone" value={profile.phone || ""} onChange={(value) => setProfile({ ...profile, phone: value })} />
               <Field label="City" value={profile.location || ""} onChange={(value) => setProfile({ ...profile, location: value })} />
+              {profile.id && (
+                <div className="sm:col-span-2">
+                  <TagEditor kind="candidate" id={profile.id} tags={profile.tags || []} onChange={(tags) => setProfile({ ...profile, tags })} />
+                </div>
+              )}
               <Field label="Clearance" value={profile.clearance || ""} onChange={(value) => setProfile({ ...profile, clearance: value })} />
               <Field label="Polygraph" value={profile.polygraph || ""} onChange={(value) => setProfile({ ...profile, polygraph: value })} />
             </div>
@@ -532,11 +541,13 @@ function MatchCard({
             <Link href={`/admin/jobs/${row.requisition_code}#candidates`} className="text-sm text-pine hover:underline">
               Matching candidates
             </Link>
+            <CopyJobLink code={row.requisition_code} title={row.title} location={row.location} />
           </div>
           <Link href={`/admin/jobs/${row.requisition_code}`} className="mt-1 block truncate font-serif text-lg hover:underline">
             {row.title}
           </Link>
           <p className="truncate text-xs text-ink/60">{row.location}</p>
+          <TagChips tags={row.tags} />
         </div>
         <div className="flex flex-col items-end gap-2">
           {strong && <span className="rounded-full bg-pine/10 px-2.5 py-1 text-xs font-medium text-pine">Strong match</span>}
@@ -568,6 +579,11 @@ function MatchCard({
               >
                 Compose Email
               </button>
+              <ComposeManagerMail
+                className="text-pine hover:underline"
+                person={{ id: candidateId, full_name: candidateName, location: null }}
+                job={row}
+              />
               <a href={resumeFileUrl(candidateId)} target="_blank" rel="noopener noreferrer" className="text-pine hover:underline">
                 Open résumé
               </a>

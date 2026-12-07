@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 
-import { ComposeMail } from "@/components/compose-email";
+import { ComposeMail, ComposeManagerMail } from "@/components/compose-email";
 import { SubmissionForm } from "@/components/submission-form";
 import { StageBadge } from "@/components/stage-badge";
 import { Button } from "@/components/ui/button";
@@ -122,6 +122,11 @@ export function JobSubmissions({
                   mandatory_pct: null,
                   meets_bar: false,
                 }}
+                job={{ requisition_code: code, title: null, location: null }}
+              />
+              <ComposeManagerMail
+                className="text-sm font-medium text-pine hover:underline"
+                person={{ id: row.candidate.id, full_name: row.candidate.full_name, location: row.candidate.location }}
                 job={{ requisition_code: code, title: null, location: null }}
               />
               <Link href={`/admin/submissions/${row.id}`} className="text-sm font-medium text-pine hover:underline">

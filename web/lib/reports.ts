@@ -7,6 +7,7 @@ export type Person = {
   clearance_label: string;
   polygraph_label: string;
   created_at?: string | null;
+  tags?: string[];
 };
 
 export type SubmissionRow = {
@@ -16,7 +17,7 @@ export type SubmissionRow = {
   salary_note: string | null;
   created_at: string | null;
   candidate: Person;
-  job: { requisition_code: string; title: string | null; location?: string | null };
+  job: { requisition_code: string; title: string | null; location?: string | null; tags?: string[] };
 };
 
 export type CountPoint = { label: string; date: string; count: number };
@@ -51,7 +52,7 @@ export type Report = {
       from_label: string | null;
       submission_id: string;
       candidate: Person;
-      job: { requisition_code: string; title: string | null };
+      job: { requisition_code: string; title: string | null; location?: string | null; tags?: string[] };
     }[];
   };
   clearance: {

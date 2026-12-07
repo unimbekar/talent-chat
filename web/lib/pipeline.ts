@@ -14,6 +14,7 @@ export type PersonBrief = {
   email: string | null;
   location: string | null;
   original_filename?: string | null;
+  tags?: string[];
 };
 
 export type JobBrief = {
@@ -21,6 +22,7 @@ export type JobBrief = {
   title: string | null;
   location: string | null;
   status: string;
+  tags?: string[];
 };
 
 export type SubmissionCard = {
