@@ -15,6 +15,7 @@ import { CandidateMailBar, copyText, selectedEmails, shown } from "@/components/
 import { Check, Copy, Download } from "lucide-react";
 import { candidateJobUrl, copyRich, postingBlocks, postingEmail } from "@/lib/posting";
 import { CopyJobLink } from "@/components/copy-job-link";
+import { CopyMissingRequirements } from "@/components/copy-missing";
 
 import { downloadCsv, percent } from "@/lib/csv";
 import { useCan } from "@/lib/desk";
@@ -707,6 +708,7 @@ export default function JobDetailPage() {
                   <Link href={`/admin/review?job=${job.requisition_code}&candidate=${candidate.id}`} className="text-pine hover:underline">
                     Review
                   </Link>
+                  <CopyMissingRequirements job={job} candidateId={candidate.id} />
                   <button
                     type="button"
                     className="text-pine hover:underline"
@@ -755,6 +757,7 @@ export default function JobDetailPage() {
                   toEmail={candidate.email}
                   job={job}
                   paragraphs={job.posting_paragraphs}
+                  candidateId={candidate.id}
                   onSubject={setMailSubject}
                   onBody={setMailBody}
                   onRestore={() => {

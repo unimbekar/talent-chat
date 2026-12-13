@@ -26,9 +26,68 @@ import {
   resumeUpdateHref,
   reviewHref,
   whenExact,
+  type ApplicationProfile,
+  type SiteApplication,
   type StageInfo,
   type SubmissionDetail,
 } from "@/lib/pipeline";
+
+function experienceText(application: SiteApplication): string {
+  const months = application.profile?.months_experience;
+  if (months) return `${application.years_experience} years, ${months} months`;
+  return `${application.years_experience} years`;
+}
+
+function ApplicationProfileView({ profile }: { profile?: ApplicationProfile | null }) {
+  if (!profile || (!profile.sites?.length && !profile.interview_window && !profile.degrees?.length && !profile.programs && !profile.heard_label)) {
+    return null;
+  }
+  const heard = profile.heard_label ? profile.heard_label + (profile.referrer ? ` (${profile.referrer})` : "") : "";
+  return (
+    <>
+      {profile.sites && profile.sites.length > 0 && (
+        <div className="sm:col-span-2">
+          <dt className="text-ink/45">Where they can work</dt>
+          <dd>
+            {profile.sites.join(", ")}
+            {profile.hybrid ? " · hybrid week" : ""}
+            {profile.similar_roles ? " · open to similar roles" : ""}
+          </dd>
+        </div>
+      )}
+      {profile.interview_window && (
+        <div>
+          <dt className="text-ink/45">Interview window</dt>
+          <dd>{profile.interview_window}</dd>
+        </div>
+      )}
+      {heard && (
+        <div>
+          <dt className="text-ink/45">How they heard</dt>
+          <dd>{heard}</dd>
+        </div>
+      )}
+      {profile.programs && (
+        <div className="sm:col-span-2">
+          <dt className="text-ink/45">Programs</dt>
+          <dd>{profile.programs}</dd>
+        </div>
+      )}
+      {profile.degrees && profile.degrees.length > 0 && (
+        <div className="sm:col-span-2">
+          <dt className="text-ink/45">Degrees</dt>
+          <dd>
+            {profile.degrees.map((item) => (
+              <span key={`${item.level}-${item.school}-${item.year}`} className="block">
+                {item.label} in {item.name}, {item.school}, {item.year}
+              </span>
+            ))}
+          </dd>
+        </div>
+      )}
+    </>
+  );
+}
 
 function summaryOf(saved: SavedBurden) {
   if (!saved.saved || !saved.result) return null;
@@ -285,7 +344,7 @@ export default function SubmissionPage() {
             <div>
               <dt className="text-ink/45">Offer they asked for</dt>
               <dd>
-                {money(row.application.salary_usd)} · start {row.application.start_on} · {row.application.years_experience} years
+                {money(row.application.salary_usd)} · start {row.application.start_on} · {experienceText(row.application)}
               </dd>
             </div>
             <div>
@@ -294,8 +353,11 @@ export default function SubmissionPage() {
                 {row.application.fsp ? "TS/SCI with Full Scope Polygraph" : "Did not attest FSP"}
                 {row.application.last_tssci_on ? ` · last TS/SCI ${row.application.last_tssci_on}` : ""}
                 {row.application.last_fsp_on ? ` · last FSP ${row.application.last_fsp_on}` : ""}
+                {row.application.profile?.cleared_recently === "yes" ? " · worked under it in the last two years" : ""}
+                {row.application.profile?.cleared_recently === "no" ? " · has not worked under it in the last two years" : ""}
               </dd>
             </div>
+            <ApplicationProfileView profile={row.application.profile} />
             {row.application.note && (
               <div>
                 <dt className="text-ink/45">Note</dt>

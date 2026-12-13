@@ -6,6 +6,7 @@ import { Check, Download, ExternalLink, X } from "lucide-react";
 
 import { CandidateActions } from "@/components/candidate-actions";
 import { CopyJobLink } from "@/components/copy-job-link";
+import { CopyMissingRequirements } from "@/components/copy-missing";
 import { TagChips } from "@/components/tags";
 import { ComposeMail, ComposeManagerMail } from "@/components/compose-email";
 import { copyText } from "@/components/candidate-mail";
@@ -367,7 +368,14 @@ function FitBlock({ block }: { block: Extract<Block, { type: "fit" }> }) {
           <Chips items={fit.mandatory_matched} tone="hit" />
         </div>
         <div>
-          <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-ink/45">Mandatory missing</p>
+          <div className="mb-1 flex flex-wrap items-center gap-2">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-ink/45">Mandatory missing</p>
+            <CopyMissingRequirements
+              dense
+              job={{ requisition_code: fit.code, title: fit.title, location: fit.location }}
+              gaps={{ mandatory: fit.mandatory_missing, desired: fit.desired_missing, title: fit.title_tools_missing }}
+            />
+          </div>
           <Chips items={fit.mandatory_missing} tone="miss" />
         </div>
         {(fit.title_tools_missing?.length || fit.role_conflict?.length) ? (

@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 
 import { BackButton } from "@/components/back-button";
 import { CopyJobLink } from "@/components/copy-job-link";
+import { CopyMissingRequirements } from "@/components/copy-missing";
 import { TagChips } from "@/components/tags";
 import { copyText, shown } from "@/components/candidate-mail";
 import { ComposeMail, ComposeManagerMail } from "@/components/compose-email";
@@ -557,6 +558,20 @@ function ReviewRow({
                 matched_lines: review.mandatory_matched,
               }}
               job={review.job}
+              gaps={{
+                mandatory: review.mandatory_missing,
+                desired: review.desired_missing,
+                title: review.title_missing,
+              }}
+            />
+            <CopyMissingRequirements
+              className="text-xs font-medium text-pine hover:underline"
+              job={review.job}
+              gaps={{
+                mandatory: review.mandatory_missing,
+                desired: review.desired_missing,
+                title: review.title_missing,
+              }}
             />
             <ComposeManagerMail
               className="text-xs font-medium text-pine hover:underline"
@@ -622,6 +637,16 @@ function ReviewRow({
       </div>
       {open && (
         <div className="border-t border-line p-4">
+          <div className="mb-3">
+            <CopyMissingRequirements
+              job={review.job}
+              gaps={{
+                mandatory: review.mandatory_missing,
+                desired: review.desired_missing,
+                title: review.title_missing,
+              }}
+            />
+          </div>
           {review.title_missing.length > 0 && <p className="text-sm">The job title asks for {review.title_missing.join(", ")}, which is not on this résumé.</p>}
           {(review.role_missing || []).length > 0 && (
             <p className="mt-2 text-sm">

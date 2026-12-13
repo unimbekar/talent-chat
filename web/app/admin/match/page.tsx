@@ -12,6 +12,7 @@ import { outreachBody, outreachSubject } from "@/lib/outreach";
 import { resumeFileUrl } from "@/lib/pipeline";
 import { ComposeEmail, ComposeManagerMail } from "@/components/compose-email";
 import { CopyJobLink } from "@/components/copy-job-link";
+import { CopyMissingRequirements } from "@/components/copy-missing";
 import { TagChips, TagEditor } from "@/components/tags";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -542,6 +543,7 @@ function MatchCard({
               Matching candidates
             </Link>
             <CopyJobLink code={row.requisition_code} title={row.title} location={row.location} />
+            {candidateId && <CopyMissingRequirements job={row} candidateId={candidateId} />}
           </div>
           <Link href={`/admin/jobs/${row.requisition_code}`} className="mt-1 block truncate font-serif text-lg hover:underline">
             {row.title}
@@ -634,6 +636,7 @@ function MatchCard({
           body={mailBody}
           toEmail={candidateEmail}
           job={row}
+          candidateId={candidateId}
           onSubject={setMailSubject}
           onBody={setMailBody}
           onRestore={() => {

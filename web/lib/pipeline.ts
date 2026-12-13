@@ -58,6 +58,32 @@ export type Note = {
   edited: boolean;
 };
 
+export type ApplicationDegree = {
+  level: string;
+  label: string;
+  name: string;
+  school: string;
+  year: number;
+};
+
+export type ApplicationProfile = {
+  first_name?: string;
+  last_name?: string;
+  city?: string;
+  state?: string;
+  months_experience?: number;
+  cleared_recently?: string;
+  degrees?: ApplicationDegree[];
+  programs?: string;
+  sites?: string[];
+  hybrid?: boolean;
+  similar_roles?: boolean;
+  heard_from?: string;
+  heard_label?: string;
+  referrer?: string;
+  interview_window?: string;
+};
+
 export type SiteApplication = {
   full_name: string;
   email: string;
@@ -70,6 +96,7 @@ export type SiteApplication = {
   last_fsp_on: string | null;
   last_tssci_on: string | null;
   note: string | null;
+  profile?: ApplicationProfile | null;
   created_at: string | null;
   requirement_justifications?: { line: string; kind: string; justification: string }[];
 };

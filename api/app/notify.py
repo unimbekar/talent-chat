@@ -32,6 +32,15 @@ class ApplicationNotice:
     last_tssci_on: str | None
     last_fsp_on: str | None
     note: str | None
+    months_experience: int | None = None
+    profile_line: str | None = None
+
+
+def _experience(notice: ApplicationNotice) -> str:
+    text = f"{notice.years_experience} years"
+    if notice.months_experience:
+        text += f", {notice.months_experience} months"
+    return text
 
 
 def recipients(settings: Settings) -> list[str]:
@@ -56,13 +65,15 @@ def build_message(notice: ApplicationNotice, settings: Settings) -> EmailMessage
         ("Lives in", notice.location),
         ("Desired salary", f"${notice.salary_usd:,}"),
         ("Can start", notice.start_on),
-        ("Experience", f"{notice.years_experience} years"),
+        ("Experience", _experience(notice)),
         ("Clearance", "Attested TS/SCI with Full Scope Polygraph"),
     ]
     if notice.last_tssci_on:
         rows.append(("Last TS/SCI", notice.last_tssci_on))
     if notice.last_fsp_on:
         rows.append(("Last FSP", notice.last_fsp_on))
+    if notice.profile_line:
+        rows.append(("Work", notice.profile_line))
     if notice.note:
         rows.append(("Note", notice.note))
 

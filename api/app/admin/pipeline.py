@@ -271,6 +271,7 @@ def _application_out(row: Submission) -> dict | None:
         "last_fsp_on": application.last_fsp_on.isoformat() if application.last_fsp_on else None,
         "last_tssci_on": application.last_tssci_on.isoformat() if application.last_tssci_on else None,
         "note": application.note,
+        "profile": application.profile or {},
         "created_at": application.created_at.isoformat() if application.created_at else None,
         "requirement_justifications": _requirement_notes(row),
     }

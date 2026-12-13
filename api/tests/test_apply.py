@@ -415,3 +415,50 @@ def test_an_applicant_can_justify_missing_requirements(db):
         assert "Java and AWS" in text
     finally:
         desk.__exit__(None, None, None)
+
+
+def test_application_stores_the_work_profile(db):
+    _job(db)
+    client = _client()
+    profile = {
+        "first_name": "Alex",
+        "last_name": "Rivera",
+        "city": "Herndon",
+        "state": "VA",
+        "clearance": "ts_sci_fsp",
+        "cleared_recently": "yes",
+        "months_experience": 4,
+        "degrees": [{"level": "masters", "name": "Computer Science", "school": "Virginia Tech", "year": 2018}],
+        "programs": "Harbor, Northwind",
+        "sites": ["McLean, VA", "Herndon, VA"],
+        "hybrid": True,
+        "similar_roles": True,
+        "heard_from": "linkedin",
+        "referrer": "",
+        "interview_window": "Weekday mornings",
+    }
+    try:
+        accepted = client.post("/public/apply", data=_form(location="Herndon, VA", profile=json.dumps(profile)), files=_file())
+        assert accepted.status_code == 200, accepted.text
+        db.expire_all()
+        application = db.query(JobApplication).one()
+        assert application.location == "Herndon, VA"
+        assert application.profile["sites"] == ["McLean, VA", "Herndon, VA"]
+        assert application.profile["heard_label"] == "LinkedIn"
+        assert application.profile["degrees"][0]["school"] == "Virginia Tech"
+        assert application.profile["months_experience"] == 4
+        comment = db.query(SubmissionComment).one()
+        assert "McLean, VA" in comment.body
+        assert "Weekday mornings" in comment.body
+        assert "Virginia Tech" in comment.body
+
+        refused = client.post(
+            "/public/apply",
+            data=_form(email="sam@example.com", profile=json.dumps({**profile, "heard_from": "a billboard"})),
+            files=_file(),
+        )
+        assert refused.status_code == 400
+        assert "reached you" in refused.json()["detail"]["message"]
+        assert db.query(JobApplication).count() == 1
+    finally:
+        client.__exit__(None, None, None)

@@ -19,6 +19,7 @@ import {
   type OutreachPerson,
   type SkillFit,
 } from "@/lib/outreach";
+import { CopyMissingRequirements, type RequirementGaps } from "@/components/copy-missing";
 
 export function ComposeEmail({
   subject,
@@ -29,6 +30,9 @@ export function ComposeEmail({
   heading = "Email to this candidate",
   toEditable = false,
   showJobDetails = true,
+  showMissing = true,
+  candidateId,
+  gaps,
   toPlaceholder,
   onSubject,
   onBody,
@@ -43,6 +47,9 @@ export function ComposeEmail({
   heading?: string;
   toEditable?: boolean;
   showJobDetails?: boolean;
+  showMissing?: boolean;
+  candidateId?: string;
+  gaps?: RequirementGaps;
   toPlaceholder?: string;
   onSubject: (value: string) => void;
   onBody: (value: string) => void;
@@ -138,6 +145,9 @@ export function ComposeEmail({
             {copied === "details" ? "Copied" : "Copy job details"}
           </Button>
         )}
+        {showMissing && (candidateId || gaps) && (
+          <CopyMissingRequirements variant="button" job={job} candidateId={candidateId} gaps={gaps} />
+        )}
         <Button
           type="button"
           size="sm"
@@ -170,11 +180,13 @@ export function ComposeMail({
   person,
   job,
   paragraphs,
+  gaps,
   className = "font-medium text-pine hover:underline",
 }: {
   person: MailPerson;
   job: OutreachJob;
   paragraphs?: string[];
+  gaps?: RequirementGaps;
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -273,6 +285,8 @@ export function ComposeMail({
             toEmail={draft.email}
             job={draft.job}
             paragraphs={draft.paragraphs}
+            candidateId={person.id}
+            gaps={gaps}
             onSubject={setSubject}
             onBody={setBody}
             onRestore={() => {
@@ -387,6 +401,7 @@ export function ComposeManagerMail({
           heading="Email to the hiring manager"
           toEditable
           showJobDetails={false}
+          showMissing={false}
           toPlaceholder="Hiring manager email"
           subject={subject}
           body={body}

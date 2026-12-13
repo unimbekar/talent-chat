@@ -239,6 +239,7 @@ class JobApplication(Base):
     last_fsp_on: Mapped[date | None] = mapped_column(Date)
     last_tssci_on: Mapped[date | None] = mapped_column(Date)
     note: Mapped[str | None] = mapped_column(Text)
+    profile: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     submission: Mapped[Submission] = relationship(back_populates="application")
 
