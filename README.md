@@ -64,6 +64,7 @@ Pipeline is one person sent for one job, from Submitted through salary and inter
 
 | File | What it is |
 | --- | --- |
+| [INDEX.md](INDEX.md) | Index of every Markdown file in this repository, with one to three lines on what each file does. |
 | [README.md](README.md) | The design, the screens, how to recreate the stack on another machine, how to run Phase 1, and how a résumé is scored. |
 | [SPEC.md](SPEC.md) | Product specification. Section 5 records both the stored rank score and the line coverage the recruiter sees. |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | How the pieces fit, including the Review screen. |
