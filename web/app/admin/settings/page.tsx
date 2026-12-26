@@ -3,16 +3,19 @@
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Check, Copy, Cpu, Moon, Plus, SunMedium, Trash2 } from "lucide-react";
+import { Check, Copy, Cpu, Moon, Plus, SunMedium, Trash2, Waves } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { BANNER_SPEED_DEFAULT, BANNER_SPEED_MAX, BANNER_SPEED_MIN, BANNER_TEXT_DEFAULT } from "@/lib/brand-defaults";
 
 type ModelRow = { tag: string; label: string; note: string; added_at: string; engine?: string; builtin?: boolean; on_disk?: boolean | null; size_bytes?: number | null };
 
 type DeskSettings = {
-  theme: "dark" | "light";
+  theme: "dark" | "light" | "mist" | "sand" | "dusk";
+  backdrop: "plain" | "operations" | "datacenter" | "network" | "circuit" | "workstation";
   models: ModelRow[];
   chat_model: string;
   assistant_model: string;
@@ -25,11 +28,16 @@ type DeskSettings = {
   deploy_command: string;
   job_match_top: number;
   job_match_min_pct: number;
+  careers_pay: boolean;
+  banner_text: string;
+  banner_speed: number;
+  banner_enabled: boolean;
   switch_note?: string;
 };
 
 const EMPTY: DeskSettings = {
   theme: "dark",
+  backdrop: "operations",
   models: [],
   chat_model: "",
   assistant_model: "",
@@ -41,6 +49,10 @@ const EMPTY: DeskSettings = {
   deploy_command: "docker compose up -d --build api",
   job_match_top: 3,
   job_match_min_pct: 75,
+  careers_pay: true,
+  banner_text: BANNER_TEXT_DEFAULT,
+  banner_speed: BANNER_SPEED_DEFAULT,
+  banner_enabled: true,
 };
 
 function messageOf(data: { detail?: string | { msg?: string }[] }, fallback: string) {
@@ -61,6 +73,8 @@ export default function SettingsPage() {
   const [busy, setBusy] = useState("");
   const [copied, setCopied] = useState(false);
   const [matchMin, setMatchMin] = useState("75");
+  const [bannerText, setBannerText] = useState(BANNER_TEXT_DEFAULT);
+  const [bannerSpeed, setBannerSpeed] = useState(String(BANNER_SPEED_DEFAULT));
 
   useEffect(() => {
     let gone = false;
@@ -84,7 +98,10 @@ export default function SettingsPage() {
       setDesk(data);
       setChat(data.chat_model);
       setMatchMin(String(data.job_match_min_pct ?? 75));
-      document.documentElement.dataset.theme = data.theme;
+      setBannerText(data.banner_text ?? BANNER_TEXT_DEFAULT);
+      setBannerSpeed(String(data.banner_speed ?? BANNER_SPEED_DEFAULT));
+      applyTheme(data.theme);
+      applyBackdrop(data.backdrop || "operations");
     }
     load().catch(() => setError("Settings could not be loaded."));
     return () => {
@@ -96,7 +113,10 @@ export default function SettingsPage() {
     setDesk(data);
     setChat(data.chat_model);
     setMatchMin(String(data.job_match_min_pct ?? 75));
-    document.documentElement.dataset.theme = data.theme;
+    setBannerText(data.banner_text ?? BANNER_TEXT_DEFAULT);
+    setBannerSpeed(String(data.banner_speed ?? BANNER_SPEED_DEFAULT));
+    applyTheme(data.theme);
+    applyBackdrop(data.backdrop || "operations");
   }
 
   async function saveMatches(event: FormEvent) {
@@ -128,12 +148,92 @@ export default function SettingsPage() {
     }
   }
 
-  async function saveTheme(theme: "dark" | "light") {
+  async function saveCareersPay(enabled: boolean) {
+    if (enabled === desk.careers_pay) return;
+    setError("");
+    setNotice("");
+    setBusy("pay");
+    try {
+      const response = await fetch("/api/admin/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ careers_pay: enabled }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        setError(messageOf(data, "Take-home pay could not be updated."));
+        return;
+      }
+      apply(data);
+      setNotice(enabled ? "Candidates can see take-home pay." : "Take-home pay is hidden from candidates.");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function saveBanner(event: FormEvent) {
+    event.preventDefault();
+    const speed = Number(bannerSpeed);
+    if (!Number.isInteger(speed) || speed < BANNER_SPEED_MIN || speed > BANNER_SPEED_MAX) {
+      setError(`Banner speed is a whole number of seconds from ${BANNER_SPEED_MIN} to ${BANNER_SPEED_MAX}.`);
+      setNotice("");
+      return;
+    }
+    if (bannerText.trim().length > 400) {
+      setError("Banner text can be at most 400 characters.");
+      setNotice("");
+      return;
+    }
+    setError("");
+    setNotice("");
+    setBusy("banner");
+    try {
+      const response = await fetch("/api/admin/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ banner_text: bannerText, banner_speed: speed }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        setError(messageOf(data, "The banner could not be saved."));
+        return;
+      }
+      apply(data);
+      setNotice("The careers banner now uses this text and speed.");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function saveBannerEnabled(enabled: boolean) {
+    if (enabled === desk.banner_enabled) return;
+    setError("");
+    setNotice("");
+    setBusy("banner-on");
+    try {
+      const response = await fetch("/api/admin/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ banner_enabled: enabled }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        setError(messageOf(data, "The banner could not be updated."));
+        return;
+      }
+      apply(data);
+      setNotice(enabled ? "Candidates can see the benefits banner." : "The benefits banner is hidden from candidates.");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function saveTheme(theme: DeskSettings["theme"]) {
     if (theme === desk.theme) return;
     setError("");
     setNotice("");
     setBusy("theme");
-    document.documentElement.dataset.theme = theme;
+    applyTheme(theme);
     try {
       const response = await fetch("/api/admin/settings", {
         method: "PUT",
@@ -142,12 +242,37 @@ export default function SettingsPage() {
       });
       const data = await response.json();
       if (!response.ok) {
-        document.documentElement.dataset.theme = desk.theme;
-        setError(messageOf(data, "The theme could not be saved."));
+        applyTheme(desk.theme);
+        setError(messageOf(data, "The background could not be saved."));
         return;
       }
       apply(data);
-      setNotice(theme === "light" ? "Light background is on for the careers page and the desk." : "Dark background is on for the careers page and the desk.");
+      setNotice("The careers page and the desk now use this color field.");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function saveBackdrop(backdrop: DeskSettings["backdrop"]) {
+    if (backdrop === desk.backdrop) return;
+    setError("");
+    setNotice("");
+    setBusy("backdrop");
+    applyBackdrop(backdrop);
+    try {
+      const response = await fetch("/api/admin/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ backdrop }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        applyBackdrop(desk.backdrop);
+        setError(messageOf(data, "The scene could not be saved."));
+        return;
+      }
+      apply(data);
+      setNotice("The careers page and the desk now use this scene with the selected color field.");
     } finally {
       setBusy("");
     }
@@ -248,27 +373,110 @@ export default function SettingsPage() {
 
       <section className="panel mt-8 p-5 sm:p-6">
         <h2 className="text-lg font-medium tracking-tight">Appearance</h2>
-        <p className="mt-1 text-sm text-ink/60">The careers page and the recruiter desk share this background.</p>
-        <div className="mt-5 grid gap-3 sm:grid-cols-2">
-          <ThemeCard
-            name="Dark"
-            detail="Night field, light type"
-            selected={desk.theme === "dark"}
-            disabled={busy === "theme"}
-            onSelect={() => saveTheme("dark")}
-            icon={<Moon className="size-4" />}
-            swatch="dark"
-          />
-          <ThemeCard
-            name="Light"
-            detail="Paper field, dark type"
-            selected={desk.theme === "light"}
-            disabled={busy === "theme"}
-            onSelect={() => saveTheme("light")}
-            icon={<SunMedium className="size-4" />}
-            swatch="light"
-          />
+        <p className="mt-1 text-sm text-ink/60">Pick a color field and an IT scene. The two combine on the careers page and the recruiter desk. The change applies at once.</p>
+        <p className="mt-5 text-xs font-medium uppercase tracking-wide text-ink/45">Color field</p>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          {BACKGROUNDS.map((background) => (
+            <ThemeCard
+              key={background.id}
+              name={background.name}
+              detail={background.detail}
+              selected={desk.theme === background.id}
+              disabled={busy === "theme"}
+              onSelect={() => saveTheme(background.id)}
+              icon={background.icon}
+              swatch={background.swatch}
+              wash={background.wash}
+            />
+          ))}
         </div>
+        <p className="mt-6 text-xs font-medium uppercase tracking-wide text-ink/45">IT scene</p>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          {SCENES.map((scene) => (
+            <SceneCard
+              key={scene.id}
+              name={scene.name}
+              detail={scene.detail}
+              image={scene.image}
+              selected={desk.backdrop === scene.id}
+              disabled={busy === "backdrop"}
+              onSelect={() => saveBackdrop(scene.id)}
+            />
+          ))}
+        </div>
+      </section>
+
+      <section className="panel mt-6 p-5 sm:p-6">
+        <h2 className="text-lg font-medium tracking-tight">Take-home pay</h2>
+        <p className="mt-1 text-sm leading-6 text-ink/60">
+          Candidates can estimate take-home pay and turn each benefit on or off. Turn this off to hide the page and the links.
+        </p>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={desk.careers_pay}
+          disabled={busy === "pay"}
+          onClick={() => saveCareersPay(!desk.careers_pay)}
+          className="mt-5 inline-flex items-center gap-3 text-sm"
+        >
+          <span className={`relative h-6 w-11 rounded-full transition ${desk.careers_pay ? "bg-pine" : "bg-ink/20"}`}>
+            <span className={`absolute top-0.5 size-5 rounded-full bg-white shadow transition-all ${desk.careers_pay ? "left-5" : "left-0.5"}`} />
+          </span>
+          {desk.careers_pay ? "On" : "Off"}
+        </button>
+        <p className="mt-3 text-sm text-ink/55">{desk.careers_pay ? "Take-home pay is on for candidates." : "Take-home pay is off. Candidates do not see it."}</p>
+      </section>
+
+      <section className="panel mt-6 p-5 sm:p-6">
+        <h2 className="text-lg font-medium tracking-tight">Benefits banner</h2>
+        <p className="mt-1 text-sm leading-6 text-ink/60">
+          A quiet line of company benefits moves left to right on the careers pages. Pause happens when a visitor rests on it. Speed is the seconds for one full pass.
+        </p>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={desk.banner_enabled}
+          disabled={busy === "banner-on"}
+          onClick={() => saveBannerEnabled(!desk.banner_enabled)}
+          className="mt-5 inline-flex items-center gap-3 text-sm"
+        >
+          <span className={`relative h-6 w-11 rounded-full transition ${desk.banner_enabled ? "bg-pine" : "bg-ink/20"}`}>
+            <span className={`absolute top-0.5 size-5 rounded-full bg-white shadow transition-all ${desk.banner_enabled ? "left-5" : "left-0.5"}`} />
+          </span>
+          {desk.banner_enabled ? "On" : "Off"}
+        </button>
+        <form onSubmit={saveBanner} className="mt-5 grid gap-4">
+          <div>
+            <Label htmlFor="banner-text">Banner text</Label>
+            <Textarea
+              id="banner-text"
+              className="mt-1"
+              rows={3}
+              maxLength={400}
+              value={bannerText}
+              onChange={(event) => setBannerText(event.target.value)}
+            />
+            <p className="mt-1 text-xs text-ink/45">{bannerText.trim().length} of 400 characters. Separate benefits with a middle dot if you like.</p>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-[8rem_auto] sm:items-end">
+            <div>
+              <Label htmlFor="banner-speed">Seconds per pass</Label>
+              <Input
+                id="banner-speed"
+                className="mt-1"
+                inputMode="numeric"
+                value={bannerSpeed}
+                onChange={(event) => setBannerSpeed(event.target.value)}
+              />
+            </div>
+            <Button type="submit" disabled={busy === "banner"}>
+              Save banner
+            </Button>
+          </div>
+          <p className="text-xs text-ink/45">
+            Use {BANNER_SPEED_MIN} to {BANNER_SPEED_MAX}. A larger number moves the line more slowly. The current pass is {desk.banner_speed} seconds.
+          </p>
+        </form>
       </section>
 
       <section className="panel mt-6 p-5 sm:p-6">
@@ -421,6 +629,32 @@ export default function SettingsPage() {
   );
 }
 
+const BACKGROUNDS: { id: DeskSettings["theme"]; name: string; detail: string; swatch: "dark" | "light"; wash: string; icon: ReactNode }[] = [
+  { id: "light", name: "Light", detail: "Paper field, dark type", swatch: "light", wash: "#f4f7fb", icon: <SunMedium className="size-4" /> },
+  { id: "mist", name: "Mist", detail: "Cool gray-blue, dark type", swatch: "light", wash: "#e7eef4", icon: <Waves className="size-4" /> },
+  { id: "sand", name: "Sand", detail: "Warm paper, dark type", swatch: "light", wash: "#f6f1e8", icon: <SunMedium className="size-4" /> },
+  { id: "dark", name: "Dark", detail: "Night field, light type", swatch: "dark", wash: "#070b12", icon: <Moon className="size-4" /> },
+  { id: "dusk", name: "Dusk", detail: "Warm night, light type", swatch: "dark", wash: "#100e16", icon: <Moon className="size-4" /> },
+];
+
+const SCENES: { id: DeskSettings["backdrop"]; name: string; detail: string; image: string }[] = [
+  { id: "operations", name: "Operations center", detail: "Cyber watch floor, maps and telemetry", image: "/brand/backdrops/operations.jpg" },
+  { id: "datacenter", name: "Data center", detail: "Server hall with cool rack lighting", image: "/brand/backdrops/datacenter.jpg" },
+  { id: "network", name: "Global network", detail: "Connected cities across the night earth", image: "/brand/backdrops/network.jpg" },
+  { id: "circuit", name: "Circuit board", detail: "Hardware close-up with gold traces", image: "/brand/backdrops/circuit.jpg" },
+  { id: "workstation", name: "Engineering desk", detail: "Developer workstation at dusk", image: "/brand/backdrops/workstation.jpg" },
+  { id: "plain", name: "Plain field", detail: "Color only, with no photograph", image: "" },
+];
+
+function applyTheme(theme: DeskSettings["theme"]) {
+  document.documentElement.dataset.theme = theme;
+  document.documentElement.dataset.tone = theme === "light" || theme === "mist" || theme === "sand" ? "light" : "dark";
+}
+
+function applyBackdrop(backdrop: DeskSettings["backdrop"]) {
+  document.documentElement.dataset.backdrop = backdrop;
+}
+
 function formatSize(bytes: number) {
   const gb = bytes / 1024 ** 3;
   if (gb >= 1) return `${gb.toFixed(gb >= 10 ? 0 : 1)} GB`;
@@ -435,6 +669,7 @@ function ThemeCard({
   onSelect,
   icon,
   swatch,
+  wash,
 }: {
   name: string;
   detail: string;
@@ -443,6 +678,7 @@ function ThemeCard({
   onSelect: () => void;
   icon: ReactNode;
   swatch: "dark" | "light";
+  wash: string;
 }) {
   return (
     <button
@@ -452,7 +688,7 @@ function ThemeCard({
       onClick={onSelect}
       className={`rounded-2xl border p-3 text-left transition ${selected ? "border-pine ring-4 ring-pine/15" : "border-line hover:border-pine/40"}`}
     >
-      <span className={`block h-24 overflow-hidden rounded-xl border ${swatch === "dark" ? "border-white/10 bg-[#070b12]" : "border-black/10 bg-[#f4f7fb]"}`}>
+      <span className={`block h-24 overflow-hidden rounded-xl border ${swatch === "dark" ? "border-white/10" : "border-black/10"}`} style={{ background: wash }}>
         <span className={`block h-2 ${swatch === "dark" ? "bg-[#9ce2ff]" : "bg-[#122033]"}`} />
         <span className="block px-3 pt-3">
           <span className={`block h-2 w-16 rounded-full ${swatch === "dark" ? "bg-white/80" : "bg-[#152433]"}`} />
@@ -461,6 +697,42 @@ function ThemeCard({
       </span>
       <span className="mt-3 flex items-center gap-2 text-sm font-medium">
         {icon}
+        {name}
+        {selected && <Check className="ml-auto size-4 text-pine-deep" />}
+      </span>
+      <span className="mt-0.5 block text-xs text-ink/55">{detail}</span>
+    </button>
+  );
+}
+
+function SceneCard({
+  name,
+  detail,
+  image,
+  selected,
+  disabled,
+  onSelect,
+}: {
+  name: string;
+  detail: string;
+  image: string;
+  selected: boolean;
+  disabled: boolean;
+  onSelect: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={selected}
+      disabled={disabled}
+      onClick={onSelect}
+      className={`rounded-2xl border p-3 text-left transition ${selected ? "border-pine ring-4 ring-pine/15" : "border-line hover:border-pine/40"}`}
+    >
+      <span
+        className="block h-24 overflow-hidden rounded-xl border border-black/10 bg-desk bg-cover bg-center"
+        style={image ? { backgroundImage: `linear-gradient(180deg, rgb(6 10 18 / 0.18), rgb(6 10 18 / 0.28)), url("${image}")` } : undefined}
+      />
+      <span className="mt-3 flex items-center gap-2 text-sm font-medium">
         {name}
         {selected && <Check className="ml-auto size-4 text-pine-deep" />}
       </span>

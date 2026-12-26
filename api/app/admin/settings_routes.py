@@ -25,12 +25,25 @@ from app.core.engines import (
 from app.core.llm import build_llm_client
 from app.desk_settings import (
     ASSISTANT_KEY,
+    CAREERS_PAY_KEY,
     CHAT_KEY,
     JOB_MATCH_MIN_KEY,
     JOB_MATCH_TOP_KEY,
+    BACKDROP_KEY,
+    BANNER_ENABLED_KEY,
+    BANNER_SPEED_KEY,
+    BANNER_SPEED_MAX,
+    BANNER_SPEED_MIN,
+    BANNER_TEXT_KEY,
     THEME_KEY,
     add_model,
     catalog,
+    clean_banner_text,
+    read_backdrop,
+    read_banner_enabled,
+    read_banner_speed,
+    read_banner_text,
+    read_careers_pay,
     read_job_match_min_pct,
     read_job_match_top,
     read_theme,
@@ -47,10 +60,15 @@ router = APIRouter(prefix="/admin", tags=["settings"])
 
 class SettingsIn(BaseModel):
     theme: str | None = None
+    backdrop: str | None = None
     chat_model: str | None = None
     assistant_model: str | None = None
     job_match_top: int | None = None
     job_match_min_pct: int | None = None
+    careers_pay: bool | None = None
+    banner_text: str | None = None
+    banner_speed: int | None = None
+    banner_enabled: bool | None = None
 
 
 class ModelIn(BaseModel):
@@ -138,6 +156,7 @@ def snapshot(request: Request, session: Session, switch_note_text: str = "") -> 
     models, ollama_version = _with_disk(with_running(session, running), settings.llm_base_url)
     return {
         "theme": read_theme(session),
+        "backdrop": read_backdrop(session),
         "models": models,
         "chat_model": chat,
         "assistant_model": assistant,
@@ -150,6 +169,10 @@ def snapshot(request: Request, session: Session, switch_note_text: str = "") -> 
         "deploy_command": "docker compose up -d --build api",
         "job_match_top": read_job_match_top(session),
         "job_match_min_pct": read_job_match_min_pct(session),
+        "careers_pay": read_careers_pay(session),
+        "banner_text": read_banner_text(session),
+        "banner_speed": read_banner_speed(session),
+        "banner_enabled": read_banner_enabled(session),
         "switch_note": switch_note_text,
     }
 
@@ -162,10 +185,19 @@ def get_settings_view(request: Request, session: Session = Depends(admin_only("s
 @router.put("/settings")
 def put_settings(body: SettingsIn, request: Request, session: Session = Depends(admin_only("settings"))):
     if body.theme is not None:
-        if body.theme not in ("dark", "light"):
-            raise HTTPException(status_code=422, detail="Theme is dark or light.")
+        from app.desk_settings import THEMES
+
+        if body.theme not in THEMES:
+            raise HTTPException(status_code=422, detail="Choose one of the listed backgrounds.")
         write_setting(session, THEME_KEY, body.theme, public=True)
         _audit(session, "settings", outcome=f"theme:{body.theme}")
+    if body.backdrop is not None:
+        from app.desk_settings import BACKDROPS
+
+        if body.backdrop not in BACKDROPS:
+            raise HTTPException(status_code=422, detail="Choose one of the listed scenes.")
+        write_setting(session, BACKDROP_KEY, body.backdrop, public=True)
+        _audit(session, "settings", outcome=f"backdrop:{body.backdrop}")
     running, _assistant, _backend = _running(request)
     known = {row["tag"] for row in with_running(session, running)}
     note = ""
@@ -207,6 +239,27 @@ def put_settings(body: SettingsIn, request: Request, session: Session = Depends(
             raise HTTPException(status_code=422, detail="Minimum match is a percent from 50 to 100.")
         write_setting(session, JOB_MATCH_MIN_KEY, str(body.job_match_min_pct), public=False)
         _audit(session, "settings", outcome=f"job_match_min_pct:{body.job_match_min_pct}")
+    if body.careers_pay is not None:
+        write_setting(session, CAREERS_PAY_KEY, "1" if body.careers_pay else "0", public=True)
+        _audit(session, "settings", outcome=f"careers_pay:{'on' if body.careers_pay else 'off'}")
+    if body.banner_text is not None:
+        try:
+            text = clean_banner_text(body.banner_text)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        write_setting(session, BANNER_TEXT_KEY, text, public=True)
+        _audit(session, "settings", outcome="banner_text")
+    if body.banner_speed is not None:
+        if body.banner_speed < BANNER_SPEED_MIN or body.banner_speed > BANNER_SPEED_MAX:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Banner speed is a whole number of seconds from {BANNER_SPEED_MIN} to {BANNER_SPEED_MAX}.",
+            )
+        write_setting(session, BANNER_SPEED_KEY, str(body.banner_speed), public=True)
+        _audit(session, "settings", outcome=f"banner_speed:{body.banner_speed}")
+    if body.banner_enabled is not None:
+        write_setting(session, BANNER_ENABLED_KEY, "1" if body.banner_enabled else "0", public=True)
+        _audit(session, "settings", outcome=f"banner_enabled:{'on' if body.banner_enabled else 'off'}")
     if body.chat_model is not None:
         note = _use_model(request, body.chat_model.strip())
     session.commit()

@@ -113,6 +113,16 @@ def test_a_proposal_in_parentheses_marks_the_job_proposed():
     assert misspelled is not None
     assert misspelled.funding == "proposed"
 
+    opening = parse_listing_line(
+        "L4011 - Senior Cyber Threat Analyst - Herndon VA (STAR 4738-02) (proposal - 1 Opening)",
+        href=HREF,
+    )
+    assert opening is not None
+    assert opening.funding == "proposed"
+    assert opening.external_req == "STAR 4738-02"
+    assert opening.title == "Senior Cyber Threat Analyst"
+    assert opening.location == "Herndon, VA"
+
 
 def test_proposal_beside_the_link_marks_the_job_proposed():
     html = """
@@ -126,6 +136,21 @@ def test_proposal_beside_the_link_marks_the_job_proposed():
     assert rows["L4003"].title == "Systems Architect"
     assert rows["A1001"].funding == "funded"
     assert rows["A1001"].external_req is None
+
+
+def test_split_proposal_note_after_the_link_still_marks_proposed():
+    filler = '<span class="C9DxTc" style="font-size: 11.0pt; font-style: italic;"> </span>' * 12
+    html = f"""
+    <p><a href="https://janus-soft.com/jobs/4010"><span>L4010 - Senior Cyber Security Engineer - Herndon VA (STAR 4738-01)</span></a>
+    {filler}<span>(proposal - </span><span>1</span><span> Opening)</span></p>
+    <p><a href="https://janus-soft.com/jobs/4011"><span>L4011 - Senior Cyber Threat Analyst - Herndon VA (STAR 4738-02)</span></a>
+    <span>(proposal - 1 Opening)</span></p>
+    """
+    rows = {row.requisition_code: row for row in parse_listing_html(html)}
+    assert rows["L4010"].funding == "proposed"
+    assert rows["L4010"].external_req == "STAR 4738-01"
+    assert rows["L4011"].funding == "proposed"
+    assert rows["L4011"].external_req == "STAR 4738-02"
 
 
 def test_separator_and_blank_ignored():

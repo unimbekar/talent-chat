@@ -54,6 +54,31 @@ def guard_tag(session: Session, raw: str) -> str | None:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+_PRIME_BY_PREFIX = {
+    "A": "Accenture",
+    "G": "GDIT",
+    "L": "Leidos",
+    "N": "Nightwing",
+}
+
+
+def prime_for_code(code: str) -> str | None:
+    """Prime for a careers requisition. A Accenture, G GDIT, L Leidos, N Nightwing."""
+    letter = (code or "").strip()[:1].upper()
+    return _PRIME_BY_PREFIX.get(letter)
+
+
+def ensure_job_prime(session: Session, job: Job) -> None:
+    """Give a crawled job its prime when the admin has not tagged it yet."""
+    prime = prime_for_code(job.requisition_code)
+    if prime is None or job.id is None:
+        return
+    existing = session.scalar(select(JobTag.tag_id).where(JobTag.job_id == job.id).limit(1))
+    if existing is not None:
+        return
+    set_tags(session, "job", job.id, [prime])
+
+
 def _key(name: str) -> str:
     return name.casefold()
 

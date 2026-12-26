@@ -2,7 +2,9 @@
 
 from app.admin.assistant.tools import ToolContext, find_jobs
 from app.admin.tags import set_tags
+from app.core.crawler import MapFetcher, run_crawl
 from app.models import Job, Submission
+from tests.fakes import RecordingEmbedder, RecordingLLM
 from tests.test_roles import _admin, _message, _recruiter, _seed
 
 
@@ -79,6 +81,29 @@ def test_pipeline_matches_a_job_tag(db):
     rows = admin.get("/admin/pipeline", params={"tag": "Leidos", "scope": "active"}).json()["submissions"]
     assert [row["job"]["requisition_code"] for row in rows] == ["A1001"]
     assert rows[0]["job"]["tags"] == ["Leidos"]
+
+
+def test_crawl_tags_a_new_leidos_job_with_its_prime(db):
+    listing = """
+    <p><a href="https://janus-soft.com/jobs/4011"><span>L4011 - Senior Cyber Threat Analyst - Herndon VA (STAR 4738-02)</span></a>
+    <span>(proposal - 1 Opening)</span></p>
+    """
+    detail = "<html><body><h1>Senior Cyber Threat Analyst</h1><p>Analyze cyber threats for a federal customer in Herndon.</p></body></html>"
+    fetcher = MapFetcher(
+        {
+            "https://www.janus-soft.com/career": listing,
+            "https://janus-soft.com/jobs/4011": detail,
+        }
+    )
+    state = run_crawl(db, fetcher, "https://www.janus-soft.com/career", RecordingLLM(), RecordingEmbedder())
+    assert state.last_ok is True
+    job = db.query(Job).filter(Job.requisition_code == "L4011").one()
+    assert job.funding == "proposed"
+    admin = _admin()
+    listed = admin.get("/admin/jobs").json()["jobs"]
+    match = next(row for row in listed if row["requisition_code"] == "L4011")
+    assert match["tags"] == ["Leidos"]
+    assert match["funding"] == "proposed"
 
 
 def test_assistant_finds_jobs_by_a_prime_the_admin_named(db):

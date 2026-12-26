@@ -32,8 +32,9 @@ export const viewport: Viewport = {
 export default async function RootLayout({ children }: { children: ReactNode }) {
   const brand = await loadBrand();
   return (
-    <html lang="en" data-theme={brand.theme === "light" ? "light" : "dark"} style={brandStyle(brand.accent) as CSSProperties}>
+    <html lang="en" data-theme={brand.theme} data-tone={brand.theme === "light" || brand.theme === "mist" || brand.theme === "sand" ? "light" : "dark"} data-backdrop={brand.backdrop} style={brandStyle(brand.accent) as CSSProperties}>
       <body className="min-h-screen bg-desk font-sans text-ink antialiased">
+        <div className="site-backdrop" aria-hidden="true" />
         <BrandProvider brand={brand}>
           {children}
           <AppShell />

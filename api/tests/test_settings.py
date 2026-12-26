@@ -23,7 +23,7 @@ def _client() -> TestClient:
 
 def _clear() -> None:
     session = admin_session()
-    session.execute(text("DELETE FROM settings WHERE key IN ('theme', 'local_models', 'llm_model', 'assistant_model', 'job_match_top', 'job_match_min_pct')"))
+    session.execute(text("DELETE FROM settings WHERE key IN ('theme', 'backdrop', 'banner_text', 'banner_speed', 'banner_enabled', 'local_models', 'llm_model', 'assistant_model', 'job_match_top', 'job_match_min_pct', 'careers_pay')"))
     session.commit()
     session.close()
 
@@ -54,11 +54,107 @@ def test_theme_is_public_and_models_are_not(db):
         assert saved.json()["theme"] == "light"
         public = client.get("/public/config").json()
         assert public["theme"] == "light"
+        mist = client.put("/admin/settings", json={"theme": "mist"})
+        assert mist.status_code == 200
+        assert mist.json()["theme"] == "mist"
+        assert client.get("/public/config").json()["theme"] == "mist"
         assert "models" not in public
         assert "llm_model" not in public
         assert "qwen" not in str(public)
 
         client.put("/admin/settings", json={"theme": "dark"})
+    finally:
+        _clear()
+
+
+def test_backdrop_is_public_and_combines_with_theme(db):
+    del db
+    _clear()
+    try:
+        client = _client()
+        public = client.get("/public/config").json()
+        assert public["backdrop"] == "operations"
+        assert public["theme"] == "dark"
+        assert client.put("/admin/settings", json={"backdrop": "circuit"}).status_code == 401
+        assert client.post("/admin/login", json={"email": "admin@janus-soft.com", "password": "correct-horse"}).status_code == 200
+
+        bad = client.put("/admin/settings", json={"backdrop": "forest"})
+        assert bad.status_code == 422
+
+        saved = client.put("/admin/settings", json={"theme": "mist", "backdrop": "datacenter"})
+        assert saved.status_code == 200, saved.text
+        assert saved.json()["theme"] == "mist"
+        assert saved.json()["backdrop"] == "datacenter"
+        public = client.get("/public/config").json()
+        assert public["theme"] == "mist"
+        assert public["backdrop"] == "datacenter"
+        assert "models" not in public
+
+        plain = client.put("/admin/settings", json={"backdrop": "plain"})
+        assert plain.status_code == 200
+        assert client.get("/public/config").json()["backdrop"] == "plain"
+    finally:
+        _clear()
+
+
+def test_admin_can_hide_take_home_pay(db):
+    del db
+    _clear()
+    try:
+        client = _client()
+        assert client.get("/public/config").json()["careers_pay"] is True
+        shown = client.post("/public/pay", json={"salary": 165000})
+        assert shown.status_code == 200, shown.text
+        assert client.put("/admin/settings", json={"careers_pay": False}).status_code == 401
+        assert client.post("/admin/login", json={"email": "admin@janus-soft.com", "password": "correct-horse"}).status_code == 200
+        saved = client.put("/admin/settings", json={"careers_pay": False})
+        assert saved.status_code == 200, saved.text
+        assert saved.json()["careers_pay"] is False
+        assert client.get("/public/config").json()["careers_pay"] is False
+        hidden = client.post("/public/pay", json={"salary": 165000})
+        assert hidden.status_code == 404
+        assert "bill_rate" not in hidden.text
+        restored = client.put("/admin/settings", json={"careers_pay": True})
+        assert restored.json()["careers_pay"] is True
+        assert client.post("/public/pay", json={"salary": 165000}).status_code == 200
+    finally:
+        _clear()
+
+
+def test_banner_is_public_and_admin_can_change_it(db):
+    del db
+    _clear()
+    try:
+        client = _client()
+        public = client.get("/public/config").json()
+        assert public["banner_enabled"] is True
+        assert public["banner_speed"] == 40
+        assert "100%" in public["banner_text"]
+        assert "Unlimited paid time off" in public["banner_text"]
+        assert client.put("/admin/settings", json={"banner_text": "Quiet line"}).status_code == 401
+        assert client.post("/admin/login", json={"email": "admin@janus-soft.com", "password": "correct-horse"}).status_code == 200
+
+        too_fast = client.put("/admin/settings", json={"banner_speed": 8})
+        assert too_fast.status_code == 422
+        too_long = client.put("/admin/settings", json={"banner_text": "x" * 401})
+        assert too_long.status_code == 422
+
+        saved = client.put(
+            "/admin/settings",
+            json={"banner_text": "  Company-paid health  ·  Unlimited paid time off  ", "banner_speed": 28, "banner_enabled": True},
+        )
+        assert saved.status_code == 200, saved.text
+        assert saved.json()["banner_text"] == "Company-paid health · Unlimited paid time off"
+        assert saved.json()["banner_speed"] == 28
+        public = client.get("/public/config").json()
+        assert public["banner_text"] == "Company-paid health · Unlimited paid time off"
+        assert public["banner_speed"] == 28
+        assert public["banner_enabled"] is True
+        assert "models" not in public
+
+        hidden = client.put("/admin/settings", json={"banner_enabled": False})
+        assert hidden.status_code == 200
+        assert client.get("/public/config").json()["banner_enabled"] is False
     finally:
         _clear()
 

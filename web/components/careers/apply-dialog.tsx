@@ -146,6 +146,7 @@ export function ApplyDialog({ job, onClose }: { job: OpenRole; onClose: () => vo
   const [note, setNote] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
   const eligible = clearance === "ts_sci_fsp";
   const needsReferrer = heard === "recruiter" || heard === "colleague";
 
@@ -219,6 +220,20 @@ export function ApplyDialog({ job, onClose }: { job: OpenRole; onClose: () => vo
   useEffect(() => {
     sheet.current?.scrollTo({ top: 0, behavior: "smooth" });
   }, [step]);
+
+  useEffect(() => {
+    closeButton.current?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = overflow;
+    };
+  }, [onClose]);
 
   function goNext() {
     if (step === 0 && checking) {
@@ -315,10 +330,10 @@ export function ApplyDialog({ job, onClose }: { job: OpenRole; onClose: () => vo
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-0 backdrop-blur-sm sm:items-center sm:p-6" role="dialog" aria-modal="true" aria-labelledby="apply-title">
-      <div ref={sheet} className="careers-sheet max-h-[100dvh] w-full overflow-y-auto rounded-t-3xl sm:max-w-3xl sm:rounded-3xl">
+    <div className="fixed inset-0 z-50 flex justify-end bg-black/45 backdrop-blur-[2px]" role="dialog" aria-modal="true" aria-labelledby="apply-title">
+      <div className="careers-sheet careers-drawer flex h-[100dvh] w-full max-w-full flex-col overflow-hidden rounded-none sm:max-w-[34rem] sm:rounded-l-3xl lg:max-w-[38rem]">
         <div className="desk-line flex items-start justify-between gap-3 border-b px-5 py-4">
-          <div>
+          <div className="min-w-0">
             <p className="careers-kicker">Apply</p>
             <h2 id="apply-title" className="desk-text mt-2 text-2xl font-medium tracking-tight">
               {job.title || "Open role"}
@@ -328,7 +343,7 @@ export function ApplyDialog({ job, onClose }: { job: OpenRole; onClose: () => vo
               {job.location ? ` · ${job.location}` : ""}
             </p>
           </div>
-          <button type="button" onClick={onClose} className="desk-faint desk-hover rounded-lg p-1" aria-label="Close">
+          <button ref={closeButton} type="button" onClick={onClose} className="desk-faint desk-hover rounded-lg p-1" aria-label="Close">
             <X className="size-5" />
           </button>
         </div>
@@ -341,7 +356,8 @@ export function ApplyDialog({ job, onClose }: { job: OpenRole; onClose: () => vo
             </Button>
           </div>
         ) : (
-          <form onSubmit={onSubmit} className="grid gap-4 px-5 py-5">
+          <form onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col">
+            <div ref={sheet} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-5">
             <div>
               <div className="flex gap-1.5" aria-hidden="true">
                 {STEPS.map((item, index) => (
@@ -613,7 +629,8 @@ export function ApplyDialog({ job, onClose }: { job: OpenRole; onClose: () => vo
                 {error || stepError}
               </p>
             )}
-            <div className="flex items-center justify-between gap-2">
+            </div>
+            <div className="desk-line flex items-center justify-between gap-2 border-t px-5 py-4">
               {step === 0 ? (
                 <Button type="button" variant="outline" className="careers-quiet" onClick={onClose}>
                   Cancel

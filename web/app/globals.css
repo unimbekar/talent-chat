@@ -11,14 +11,16 @@
   --night: 7 11 18;
   --card: 18 26 36;
   --line: 44 61 79;
+  color-scheme: dark;
 }
 
-html[data-theme="light"] {
+html[data-tone="light"] {
   --desk: 244 247 251;
   --ink: 21 36 51;
   --night: 232 238 244;
   --card: 255 255 255;
   --line: 214 222 230;
+  color-scheme: light;
 }
 
 html,
@@ -26,6 +28,141 @@ body {
   background: rgb(var(--desk));
   color: rgb(var(--ink));
 }
+
+select,
+option,
+optgroup {
+  color: rgb(var(--ink));
+  background-color: rgb(var(--card));
+}
+
+option:disabled {
+  color: rgb(var(--ink) / 0.45);
+}
+
+option:checked {
+  background-color: rgb(var(--brand) / 0.38);
+  color: rgb(var(--ink));
+}
+
+input[type="date"]::-webkit-calendar-picker-indicator,
+input[type="datetime-local"]::-webkit-calendar-picker-indicator {
+  opacity: 0.8;
+  filter: invert(1);
+}
+
+html[data-tone="light"] input[type="date"]::-webkit-calendar-picker-indicator,
+html[data-tone="light"] input[type="datetime-local"]::-webkit-calendar-picker-indicator {
+  filter: none;
+}
+
+input:-webkit-autofill,
+textarea:-webkit-autofill,
+select:-webkit-autofill {
+  -webkit-text-fill-color: rgb(var(--ink));
+  caret-color: rgb(var(--ink));
+  box-shadow: 0 0 0 1000px rgb(var(--card)) inset;
+}
+
+html[data-tone="dark"] .text-pine-deep,
+html[data-tone="dark"] .hover\:text-pine-deep:hover {
+  color: rgb(var(--brand-soft));
+}
+
+.site-backdrop {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-position: center;
+  background-size: cover;
+  background-repeat: no-repeat;
+}
+
+html[data-backdrop]:not([data-backdrop="plain"]) .site-backdrop {
+  display: block;
+}
+
+html[data-backdrop]:not([data-backdrop="plain"]) body,
+html[data-backdrop]:not([data-backdrop="plain"]) .admin,
+html[data-backdrop]:not([data-backdrop="plain"]) .careers {
+  background-color: transparent;
+}
+
+html[data-backdrop="operations"] .site-backdrop {
+  background-image:
+    linear-gradient(180deg, rgb(6 10 18 / 0.7), rgb(6 10 18 / 0.84)),
+    url("/brand/backdrops/operations.jpg");
+}
+html[data-backdrop="datacenter"] .site-backdrop {
+  background-image:
+    linear-gradient(180deg, rgb(6 10 18 / 0.68), rgb(6 10 18 / 0.82)),
+    url("/brand/backdrops/datacenter.jpg");
+}
+html[data-backdrop="network"] .site-backdrop {
+  background-image:
+    linear-gradient(180deg, rgb(4 8 18 / 0.62), rgb(4 8 18 / 0.8)),
+    url("/brand/backdrops/network.jpg");
+}
+html[data-backdrop="circuit"] .site-backdrop {
+  background-image:
+    linear-gradient(180deg, rgb(6 10 16 / 0.7), rgb(6 10 16 / 0.84)),
+    url("/brand/backdrops/circuit.jpg");
+}
+html[data-backdrop="workstation"] .site-backdrop {
+  background-image:
+    linear-gradient(180deg, rgb(8 10 16 / 0.68), rgb(8 10 16 / 0.82)),
+    url("/brand/backdrops/workstation.jpg");
+}
+
+html[data-tone="light"][data-backdrop="operations"] .site-backdrop {
+  background-image:
+    linear-gradient(180deg, rgb(244 247 251 / 0.58), rgb(231 238 244 / 0.7)),
+    url("/brand/backdrops/operations.jpg");
+}
+html[data-tone="light"][data-backdrop="datacenter"] .site-backdrop {
+  background-image:
+    linear-gradient(180deg, rgb(244 247 251 / 0.56), rgb(231 238 244 / 0.68)),
+    url("/brand/backdrops/datacenter.jpg");
+}
+html[data-tone="light"][data-backdrop="network"] .site-backdrop {
+  background-image:
+    linear-gradient(180deg, rgb(244 247 251 / 0.54), rgb(231 238 244 / 0.66)),
+    url("/brand/backdrops/network.jpg");
+}
+html[data-tone="light"][data-backdrop="circuit"] .site-backdrop {
+  background-image:
+    linear-gradient(180deg, rgb(244 247 251 / 0.58), rgb(231 238 244 / 0.7)),
+    url("/brand/backdrops/circuit.jpg");
+}
+html[data-tone="light"][data-backdrop="workstation"] .site-backdrop {
+  background-image:
+    linear-gradient(180deg, rgb(246 241 232 / 0.58), rgb(244 247 251 / 0.7)),
+    url("/brand/backdrops/workstation.jpg");
+}
+
+html[data-theme="sand"][data-backdrop]:not([data-backdrop="plain"]) .site-backdrop {
+  background-image:
+    linear-gradient(180deg, rgb(246 241 232 / 0.58), rgb(246 241 232 / 0.72)),
+    var(--scene-image);
+}
+html[data-theme="mist"][data-backdrop]:not([data-backdrop="plain"]) .site-backdrop {
+  background-image:
+    linear-gradient(180deg, rgb(231 238 244 / 0.56), rgb(231 238 244 / 0.68)),
+    var(--scene-image);
+}
+html[data-theme="dusk"][data-backdrop]:not([data-backdrop="plain"]) .site-backdrop {
+  background-image:
+    linear-gradient(180deg, rgb(16 14 22 / 0.7), rgb(16 14 22 / 0.84)),
+    var(--scene-image);
+}
+
+html[data-backdrop="operations"] { --scene-image: url("/brand/backdrops/operations.jpg"); }
+html[data-backdrop="datacenter"] { --scene-image: url("/brand/backdrops/datacenter.jpg"); }
+html[data-backdrop="network"] { --scene-image: url("/brand/backdrops/network.jpg"); }
+html[data-backdrop="circuit"] { --scene-image: url("/brand/backdrops/circuit.jpg"); }
+html[data-backdrop="workstation"] { --scene-image: url("/brand/backdrops/workstation.jpg"); }
 
 body {
   overflow-x: hidden;
@@ -482,6 +619,20 @@ body {
   backdrop-filter: blur(18px);
 }
 
+.careers-drawer {
+  box-shadow: -24px 0 60px -28px rgb(0 0 0 / 0.55);
+  animation: careers-drawer-in 220ms ease-out;
+}
+
+@keyframes careers-drawer-in {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
 .careers-pulse {
   width: 6px;
   height: 6px;
@@ -511,18 +662,18 @@ body {
   }
 }
 
-html[data-theme="light"] .admin,
-html[data-theme="light"] .careers {
+html[data-tone="light"] .admin,
+html[data-tone="light"] .careers {
   background: #f4f7fb;
   color: #152433;
 }
 
-html[data-theme="light"] .careers [class*="text-white"]:not([class*="bg-ink"]),
-html[data-theme="light"] .admin [class*="text-white"]:not([class*="bg-ink"]) {
+html[data-tone="light"] .careers [class*="text-white"]:not([class*="bg-ink"]),
+html[data-tone="light"] .admin [class*="text-white"]:not([class*="bg-ink"]) {
   color: #152433;
 }
 
-html[data-theme="light"] .careers {
+html[data-tone="light"] .careers {
   --c-fg: 21 36 51;
   --c-accent: 11 95 130;
   --c-line: 21 36 51;
@@ -538,169 +689,421 @@ html[data-theme="light"] .careers {
 }
 
 /* Translucent white utilities used across the careers dialogs, mapped to ink for the light theme. */
-html[data-theme="light"] .careers .border-white\/10:not([class*="bg-ink"]),
-html[data-theme="light"] .careers .border-white\/5:not([class*="bg-ink"]) {
+html[data-tone="light"] .careers .border-white\/10:not([class*="bg-ink"]),
+html[data-tone="light"] .careers .border-white\/5:not([class*="bg-ink"]) {
   border-color: rgb(21 36 51 / 0.12);
 }
-html[data-theme="light"] .careers .bg-white\/10:not([class*="bg-ink"]) {
+html[data-tone="light"] .careers .bg-white\/10:not([class*="bg-ink"]) {
   background-color: rgb(21 36 51 / 0.08);
 }
-html[data-theme="light"] .careers .bg-white\/\[0\.03\]:not([class*="bg-ink"]),
-html[data-theme="light"] .careers .bg-white\/\[0\.04\]:not([class*="bg-ink"]) {
+html[data-tone="light"] .careers .bg-white\/\[0\.03\]:not([class*="bg-ink"]),
+html[data-tone="light"] .careers .bg-white\/\[0\.04\]:not([class*="bg-ink"]) {
   background-color: rgb(21 36 51 / 0.03);
 }
-html[data-theme="light"] .careers .hover\:bg-white\/10:hover:not([class*="bg-ink"]) {
+html[data-tone="light"] .careers .hover\:bg-white\/10:hover:not([class*="bg-ink"]) {
   background-color: rgb(21 36 51 / 0.06);
 }
-html[data-theme="light"] .careers .text-white\/35:not([class*="bg-ink"]),
-html[data-theme="light"] .careers .text-white\/45:not([class*="bg-ink"]),
-html[data-theme="light"] .careers .text-white\/50:not([class*="bg-ink"]) {
+html[data-tone="light"] .careers .text-white\/35:not([class*="bg-ink"]),
+html[data-tone="light"] .careers .text-white\/45:not([class*="bg-ink"]),
+html[data-tone="light"] .careers .text-white\/50:not([class*="bg-ink"]) {
   color: rgb(21 36 51 / 0.58);
 }
-html[data-theme="light"] .careers .text-white\/55:not([class*="bg-ink"]),
-html[data-theme="light"] .careers .text-white\/60:not([class*="bg-ink"]),
-html[data-theme="light"] .careers .text-white\/70:not([class*="bg-ink"]) {
+html[data-tone="light"] .careers .text-white\/55:not([class*="bg-ink"]),
+html[data-tone="light"] .careers .text-white\/60:not([class*="bg-ink"]),
+html[data-tone="light"] .careers .text-white\/70:not([class*="bg-ink"]) {
   color: rgb(21 36 51 / 0.72);
 }
-html[data-theme="light"] .careers .text-white\/75:not([class*="bg-ink"]),
-html[data-theme="light"] .careers .text-white\/80:not([class*="bg-ink"]) {
+html[data-tone="light"] .careers .text-white\/75:not([class*="bg-ink"]),
+html[data-tone="light"] .careers .text-white\/80:not([class*="bg-ink"]) {
   color: rgb(21 36 51 / 0.86);
 }
-html[data-theme="light"] .careers .text-red-100,
-html[data-theme="light"] .careers .text-red-200 {
+html[data-tone="light"] .careers .text-red-100,
+html[data-tone="light"] .careers .text-red-200 {
   color: #991b1b;
 }
-html[data-theme="light"] .careers .text-amber-100 {
+html[data-tone="light"] .careers .text-amber-100 {
   color: #78350f;
 }
-html[data-theme="light"] .careers .file\:bg-white\/10::file-selector-button {
+html[data-tone="light"] .careers .file\:bg-white\/10::file-selector-button {
   background-color: rgb(21 36 51 / 0.08);
   color: #152433;
 }
 
-html[data-theme="light"] .admin .bg-white,
-html[data-theme="light"] .admin .hover\:bg-white:hover {
+html[data-tone="light"] .admin .bg-white,
+html[data-tone="light"] .admin .hover\:bg-white:hover {
   background-color: #ffffff;
   color: #152433;
 }
 
-html[data-theme="light"] .admin .rounded-full.bg-white {
+html[data-tone="light"] .admin .rounded-full.bg-white {
   background-color: #122033;
 }
 
-html[data-theme="light"] .admin .bg-night\/80 {
+html[data-tone="light"] .admin .bg-night\/80 {
   background-color: rgb(18 32 51 / 0.85);
 }
 
-html[data-theme="light"] .admin button.bg-pine,
-html[data-theme="light"] .admin a.bg-pine,
-html[data-theme="light"] .careers-action {
+html[data-tone="light"] .admin button.bg-pine,
+html[data-tone="light"] .admin a.bg-pine,
+html[data-tone="light"] .careers-action {
   background-color: #122033 !important;
   color: #f7fafc !important;
 }
 
-html[data-theme="light"] .admin button.bg-pine:hover,
-html[data-theme="light"] .admin a.bg-pine:hover,
-html[data-theme="light"] .careers-action:hover {
+html[data-tone="light"] .admin button.bg-pine:hover,
+html[data-tone="light"] .admin a.bg-pine:hover,
+html[data-tone="light"] .careers-action:hover {
   background-color: #1c3148 !important;
   color: #f7fafc !important;
 }
 
-html[data-theme="light"] .admin .bg-red-50,
-html[data-theme="light"] .admin .bg-amber-50,
-html[data-theme="light"] .admin .bg-amber-100 {
+html[data-tone="light"] .admin .bg-red-50,
+html[data-tone="light"] .admin .bg-amber-50,
+html[data-tone="light"] .admin .bg-amber-100 {
   background-color: #fff7ed;
 }
 
-html[data-theme="light"] .admin .text-red-700,
-html[data-theme="light"] .admin .text-red-800,
-html[data-theme="light"] .admin .text-red-900 {
+html[data-tone="light"] .admin .text-red-700,
+html[data-tone="light"] .admin .text-red-800,
+html[data-tone="light"] .admin .text-red-900 {
   color: #991b1b;
 }
 
-html[data-theme="light"] .admin .text-amber-700,
-html[data-theme="light"] .admin .text-amber-800,
-html[data-theme="light"] .admin .text-amber-900,
-html[data-theme="light"] .admin .text-amber-950 {
+html[data-tone="light"] .admin .text-amber-700,
+html[data-tone="light"] .admin .text-amber-800,
+html[data-tone="light"] .admin .text-amber-900,
+html[data-tone="light"] .admin .text-amber-950 {
   color: #78350f;
 }
 
-html[data-theme="light"] .admin .text-emerald-600,
-html[data-theme="light"] .admin .text-emerald-700 {
+html[data-tone="light"] .admin .text-emerald-600,
+html[data-tone="light"] .admin .text-emerald-700 {
   color: #047857;
 }
 
-html[data-theme="light"] .admin .field,
-html[data-theme="light"] .admin .field:focus,
-html[data-theme="light"] .careers .field {
+html[data-tone="light"] .admin .field,
+html[data-tone="light"] .admin .field:focus,
+html[data-tone="light"] .careers .field {
   background-color: #ffffff;
   color: #152433;
 }
 
-html[data-theme="light"] .careers .field::placeholder {
+html[data-tone="light"] select,
+html[data-tone="light"] option,
+html[data-tone="light"] optgroup {
+  color: #152433;
+  background-color: #ffffff;
+}
+
+html[data-theme="sand"] select,
+html[data-theme="sand"] option,
+html[data-theme="sand"] optgroup {
+  color: #2a221a;
+  background-color: #fffdf9;
+}
+
+html[data-tone="light"] .careers .field::placeholder {
   color: rgb(21 36 51 / 0.4);
 }
 
-html[data-theme="light"] .careers-bar {
+html[data-tone="light"] .careers-bar {
   background: rgb(244 247 251 / 0.82);
   border-bottom-color: rgb(21 36 51 / 0.08);
 }
 
-html[data-theme="light"] .careers-lead,
-html[data-theme="light"] .careers-chip {
+html[data-tone="light"] .careers-lead,
+html[data-tone="light"] .careers-chip {
   color: rgb(21 36 51 / 0.78);
 }
 
-html[data-theme="light"] .careers-chip,
-html[data-theme="light"] .careers-card,
-html[data-theme="light"] .careers-aside,
-html[data-theme="light"] .careers-sheet {
+html[data-tone="light"] .careers-chip,
+html[data-tone="light"] .careers-card,
+html[data-tone="light"] .careers-aside,
+html[data-tone="light"] .careers-sheet {
   border-color: rgb(21 36 51 / 0.1);
   background: #ffffff;
   color: #152433;
 }
 
-html[data-theme="light"] .careers-card {
+html[data-tone="light"] .careers-drawer {
+  box-shadow: -18px 0 40px -24px rgb(21 36 51 / 0.35);
+}
+
+html[data-tone="light"] .careers-card {
   background: linear-gradient(180deg, #ffffff, #f7fafc);
   box-shadow: 0 10px 30px -22px rgb(21 36 51 / 0.45);
 }
 
-html[data-theme="light"] .careers-code,
-html[data-theme="light"] .careers-kicker,
-html[data-theme="light"] .careers-index {
+html[data-tone="light"] .careers-code,
+html[data-tone="light"] .careers-kicker,
+html[data-tone="light"] .careers-index {
   color: #0b5f82;
 }
 
-html[data-theme="light"] .careers-pulse {
+html[data-tone="light"] .careers-pulse {
   background: #0b5f82;
   box-shadow: none;
 }
 
-html[data-theme="light"] .careers-quiet {
+html[data-tone="light"] .careers-quiet {
   color: #152433 !important;
 }
 
-html[data-theme="light"] .careers-quiet:hover {
+html[data-tone="light"] .careers-quiet:hover {
   background: rgb(21 36 51 / 0.04) !important;
   color: #152433 !important;
 }
 
-html[data-theme="light"] .careers-grid {
+html[data-tone="light"] .careers-grid {
   background-image:
     linear-gradient(rgb(21 36 51 / 0.05) 1px, transparent 1px),
     linear-gradient(90deg, rgb(21 36 51 / 0.05) 1px, transparent 1px);
 }
 
-html[data-theme="light"] .careers-glow {
+html[data-tone="light"] .careers-glow {
   opacity: 0.4;
+}
+
+html[data-theme="mist"] {
+  --desk: 231 238 244;
+  --night: 220 230 238;
+}
+html[data-theme="mist"] .admin,
+html[data-theme="mist"] .careers,
+html[data-theme="mist"] body {
+  background: #e7eef4;
+}
+html[data-theme="mist"] .careers-bar {
+  background: rgb(231 238 244 / 0.86);
+}
+html[data-theme="mist"] .careers-glow-a {
+  background: radial-gradient(circle, rgb(56 132 176 / 0.28), rgb(56 132 176 / 0) 68%);
+}
+
+html[data-theme="sand"] {
+  --desk: 246 241 232;
+  --ink: 42 34 26;
+  --night: 236 228 214;
+  --card: 255 252 247;
+  --line: 226 214 196;
+}
+html[data-theme="sand"] .admin,
+html[data-theme="sand"] .careers,
+html[data-theme="sand"] body {
+  background: #f6f1e8;
+  color: #2a221a;
+}
+html[data-theme="sand"] .careers-bar {
+  background: rgb(246 241 232 / 0.88);
+  border-bottom-color: rgb(42 34 26 / 0.08);
+}
+html[data-theme="sand"] .careers-card {
+  background: linear-gradient(180deg, #fffdf9, #f8f1e6);
+}
+html[data-theme="sand"] .careers-kicker,
+html[data-theme="sand"] .careers-code,
+html[data-theme="sand"] .careers-index {
+  color: #8a5a2b;
+}
+html[data-theme="sand"] .careers-glow-a {
+  background: radial-gradient(circle, rgb(196 146 74 / 0.28), rgb(196 146 74 / 0) 68%);
+}
+html[data-theme="sand"] .careers-glow-b {
+  background: radial-gradient(circle, rgb(168 112 72 / 0.18), rgb(168 112 72 / 0) 70%);
+}
+
+html[data-theme="dusk"] {
+  --desk: 16 14 22;
+  --ink: 244 236 228;
+  --night: 24 20 30;
+  --card: 32 27 40;
+  --line: 68 58 78;
+}
+html[data-theme="dusk"] .admin,
+html[data-theme="dusk"] .careers,
+html[data-theme="dusk"] body {
+  background: #100e16;
+}
+html[data-theme="dusk"] .careers-bar,
+html[data-theme="dusk"] .careers-aside {
+  background: rgb(16 14 22 / 0.88);
+}
+html[data-theme="dusk"] .careers-glow-a {
+  background: radial-gradient(circle, rgb(214 154 98 / 0.28), rgb(214 154 98 / 0) 68%);
+}
+html[data-theme="dusk"] .careers-glow-b {
+  background: radial-gradient(circle, rgb(122 92 168 / 0.24), rgb(122 92 168 / 0) 70%);
+}
+html[data-theme="dusk"] .careers-kicker,
+html[data-theme="dusk"] .careers-code,
+html[data-theme="dusk"] .careers-index {
+  color: rgb(232 186 132 / 0.95);
+}
+
+.careers-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.2rem;
+  border: 1px solid rgb(186 214 236 / 0.14);
+  border-radius: 999px;
+}
+.careers-nav a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  border-radius: 999px;
+  padding: 0.4rem 0.75rem;
+  font-size: 0.875rem;
+  color: rgb(255 255 255 / 0.78);
+}
+html[data-tone="light"] .careers-nav a {
+  color: #152433;
+}
+.careers-nav a:hover {
+  background: rgb(255 255 255 / 0.08);
+}
+html[data-tone="light"] .careers-nav {
+  border-color: rgb(21 36 51 / 0.1);
+  background: rgb(255 255 255 / 0.7);
+}
+html[data-tone="light"] .careers-nav a:hover {
+  background: rgb(21 36 51 / 0.06);
+}
+.careers-tile {
+  display: flex;
+  min-width: 0;
+  align-items: flex-start;
+  gap: 0.7rem;
+  border-radius: 1rem;
+  border: 1px solid rgb(186 214 236 / 0.14);
+  padding: 0.85rem 0.9rem;
+  text-align: left;
+}
+.careers-tile:hover {
+  border-color: rgb(156 226 255 / 0.45);
+}
+html[data-tone="light"] .careers-tile {
+  border-color: rgb(21 36 51 / 0.1);
+  background: rgb(255 255 255 / 0.78);
+}
+.careers-tile-icon {
+  display: inline-flex;
+  height: 2rem;
+  width: 2rem;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0.7rem;
+  background: rgb(156 226 255 / 0.12);
+  color: #9ce2ff;
+}
+html[data-tone="light"] .careers-tile-icon {
+  background: rgb(11 95 130 / 0.1);
+  color: #0b5f82;
+}
+html[data-theme="sand"] .careers-tile-icon {
+  background: rgb(138 90 43 / 0.12);
+  color: #8a5a2b;
+}
+
+.benefit-banner {
+  overflow: hidden;
+  border-bottom: 1px solid rgb(186 214 236 / 0.1);
+  background: rgb(6 8 13 / 0.48);
+  mask-image: linear-gradient(to right, transparent, #000 2.25rem, #000 calc(100% - 2.25rem), transparent);
+}
+
+.benefit-banner-paper {
+  border-bottom-color: #e4d9c8;
+  background: #f7f1e8;
+}
+
+.benefit-banner-track {
+  display: flex;
+  width: max-content;
+  animation: benefit-banner-ltr linear infinite;
+}
+
+.benefit-banner-track p {
+  margin: 0;
+  padding: 0.55rem 2.75rem 0.55rem 0;
+  white-space: nowrap;
+  font-size: 0.8125rem;
+  letter-spacing: 0.01em;
+  color: rgb(231 238 248 / 0.78);
+}
+
+.benefit-banner-paper .benefit-banner-track p {
+  color: rgb(28 36 48 / 0.72);
+}
+
+.benefit-banner:hover .benefit-banner-track,
+.benefit-banner:focus-within .benefit-banner-track {
+  animation-play-state: paused;
+}
+
+@keyframes benefit-banner-ltr {
+  from {
+    transform: translateX(-50%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+html[data-tone="light"] .benefit-banner-careers {
+  border-bottom-color: rgb(21 36 51 / 0.08);
+  background: rgb(244 247 251 / 0.72);
+}
+
+html[data-tone="light"] .benefit-banner-careers .benefit-banner-track p {
+  color: rgb(21 36 51 / 0.72);
+}
+
+html[data-theme="mist"] .benefit-banner-careers {
+  background: rgb(231 238 244 / 0.78);
+}
+
+html[data-theme="sand"] .benefit-banner-careers {
+  border-bottom-color: rgb(42 34 26 / 0.08);
+  background: rgb(246 241 232 / 0.8);
+}
+
+html[data-theme="sand"] .benefit-banner-careers .benefit-banner-track p {
+  color: rgb(42 34 26 / 0.74);
+}
+
+html[data-theme="dusk"] .benefit-banner-careers {
+  background: rgb(16 14 22 / 0.72);
 }
 
 @media (prefers-reduced-motion: reduce) {
   .careers-glow-a,
   .careers-glow-b,
   .careers-pulse,
-  .desk-shimmer {
+  .careers-drawer,
+  .desk-shimmer,
+  .benefit-banner-track {
     animation: none;
+  }
+
+  .benefit-banner-track {
+    width: 100%;
+  }
+
+  .benefit-banner {
+    mask-image: none;
+  }
+
+  .benefit-banner-track p {
+    white-space: normal;
+    padding-right: 1.25rem;
+    padding-left: 1.25rem;
+  }
+
+  .benefit-banner-track p + p {
+    display: none;
   }
 
   .careers-card:hover {

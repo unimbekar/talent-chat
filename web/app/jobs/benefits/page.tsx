@@ -3,7 +3,9 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 
 import { BrandMark } from "@/components/brand";
+import { BenefitsBanner } from "@/components/careers/benefits-banner";
 import { VisitBeacon } from "@/components/careers/visit-beacon";
+import { loadBrand } from "@/lib/brand-server";
 
 export const metadata: Metadata = { title: "Benefits" };
 
@@ -43,6 +45,7 @@ async function loadGuide(): Promise<Guide | null> {
 
 export default async function BenefitsGuidePage() {
   const guide = await loadGuide();
+  const brand = await loadBrand();
 
   return (
     <main className="min-h-screen bg-[#FBF8F4] text-[#1C2430]">
@@ -56,11 +59,20 @@ export default async function BenefitsGuidePage() {
               <p className="text-[11px] uppercase tracking-[0.16em] text-[#8A7354]">Benefits {guide?.season || "2026–27"}</p>
             </div>
           </div>
-          <Link href="/jobs" className="inline-flex items-center gap-1.5 text-sm text-[#1C2430]/70 underline-offset-4 hover:text-[#1C2430] hover:underline">
-            <ArrowLeft className="size-3.5" /> Open roles
-          </Link>
+          <div className="flex items-center gap-4">
+            {brand.careers_pay && (
+              <Link href="/jobs/pay" className="text-sm text-[#1C2430]/70 underline-offset-4 hover:text-[#1C2430] hover:underline">
+                Take-home pay
+              </Link>
+            )}
+            <Link href="/jobs" className="inline-flex items-center gap-1.5 text-sm text-[#1C2430]/70 underline-offset-4 hover:text-[#1C2430] hover:underline">
+              <ArrowLeft className="size-3.5" /> Open roles
+            </Link>
+          </div>
         </div>
       </header>
+
+      <BenefitsBanner tone="paper" />
 
       {!guide ? (
         <p className="mx-auto max-w-5xl px-5 py-16 text-sm text-[#1C2430]/70 sm:px-8">The benefits guide could not be loaded.</p>

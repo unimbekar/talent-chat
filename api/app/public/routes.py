@@ -6,7 +6,7 @@ import logging
 import re
 import threading
 
-from fastapi import APIRouter, BackgroundTasks, File, Form, Request, UploadFile
+from fastapi import APIRouter, BackgroundTasks, File, Form, Query, Request, UploadFile
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -28,6 +28,7 @@ from app.public.refusal import REFUSAL_TEXT, is_refusal
 from app.public.resume_check import MAX_BYTES as MAX_RESUME_BYTES
 from app.public.resume_check import CheckError, check_resume
 from app.public.resume_check import limited as check_limited
+from app.public.pay import PayIn, estimate as estimate_pay
 from app.public.search import drop_unknown_codes, search_jobs
 
 router = APIRouter(prefix="/public", tags=["public"])
@@ -82,8 +83,16 @@ def reset_rate_limit() -> None:
         _HITS.clear()
 
 
+_HIDDEN_ID = re.compile(r"(?i)\b(?:STAR|MOON|RV)\b(?:[\s#:./-]*[A-Z0-9][A-Z0-9./-]*)?")
+
+
+def _hide_ids(text: str | None) -> str:
+    cleaned = _HIDDEN_ID.sub(" ", text or "")
+    return re.sub(r"[ \t]{2,}", " ", cleaned).strip()
+
+
 def _public_blurb(text: str | None) -> str:
-    parts = re.split(r"(?<=[.!?])\s+|\n+", text or "")
+    parts = re.split(r"(?<=[.!?])\s+|\n+", _hide_ids(text))
     kept = [
         part.strip()
         for part in parts
@@ -92,9 +101,31 @@ def _public_blurb(text: str | None) -> str:
     return " ".join(kept)[:240]
 
 
+def _public_search_text(job: Job) -> str:
+    posting = job.careers_description_text or job.description_text or ""
+    return _hide_ids(posting)
+
+
+def _job_matches(job: Job, terms: list[str]) -> bool:
+    if not terms:
+        return True
+    hay = " ".join(
+        part
+        for part in (
+            job.requisition_code,
+            job.title or "",
+            job.location or "",
+            _public_search_text(job),
+        )
+        if part
+    ).lower()
+    return all(term in hay for term in terms)
+
+
 @router.get("/jobs")
-def list_jobs():
+def list_jobs(q: str = Query("", max_length=200)):
     """Open postings a visitor can read and apply for. No candidate data."""
+    terms = [term for term in q.lower().split() if term]
     db = public_session()
     try:
         rows = db.scalars(select(Job).where(Job.status == "open").order_by(Job.title, Job.requisition_code)).all()
@@ -109,6 +140,7 @@ def list_jobs():
                     ),
                 }
                 for job in rows
+                if _job_matches(job, terms)
             ]
         }
     except SQLAlchemyError:
@@ -127,7 +159,7 @@ def job_detail(requisition_code: str):
         ).first()
         if job is None:
             return JSONResponse({"message": "That role is not open."}, status_code=404)
-        paragraphs = _posting_paragraphs(job)
+        paragraphs = [text for text in (_hide_ids(part) for part in _posting_paragraphs(job)) if text]
         return {
             "requisition_code": job.requisition_code,
             "title": job.title,
@@ -234,6 +266,63 @@ def _public_theme() -> str:
         session.close()
 
 
+def _public_backdrop() -> str:
+    session = public_session()
+    try:
+        from app.desk_settings import read_backdrop
+
+        return read_backdrop(session)
+    except SQLAlchemyError:
+        logger.exception("backdrop setting unavailable")
+        return "operations"
+    finally:
+        session.close()
+
+
+def _public_banner() -> dict:
+    session = public_session()
+    try:
+        from app.desk_settings import read_banner_enabled, read_banner_speed, read_banner_text
+
+        return {
+            "banner_text": read_banner_text(session),
+            "banner_speed": read_banner_speed(session),
+            "banner_enabled": read_banner_enabled(session),
+        }
+    except SQLAlchemyError:
+        logger.exception("banner setting unavailable")
+        from app.desk_settings import BANNER_SPEED_DEFAULT, BANNER_TEXT_DEFAULT
+
+        return {
+            "banner_text": BANNER_TEXT_DEFAULT,
+            "banner_speed": BANNER_SPEED_DEFAULT,
+            "banner_enabled": True,
+        }
+    finally:
+        session.close()
+
+
+def _careers_pay_enabled() -> bool:
+    session = public_session()
+    try:
+        from app.desk_settings import read_careers_pay
+
+        return read_careers_pay(session)
+    except SQLAlchemyError:
+        logger.exception("take-home setting unavailable")
+        return True
+    finally:
+        session.close()
+
+
+@router.post("/pay")
+def pay(body: PayIn):
+    """Employee take-home for a salary. No employer cost and no candidate record."""
+    if not _careers_pay_enabled():
+        return JSONResponse({"message": "Take-home pay is not available right now."}, status_code=404)
+    return estimate_pay(body)
+
+
 @router.get("/config")
 def public_config() -> dict:
     settings = get_settings()
@@ -247,6 +336,9 @@ def public_config() -> dict:
         "footer": settings.brand_footer,
         "examples": [item.strip() for item in settings.chat_examples.split("|") if item.strip()],
         "theme": _public_theme(),
+        "backdrop": _public_backdrop(),
+        "careers_pay": _careers_pay_enabled(),
+        **_public_banner(),
     }
 
 
@@ -588,10 +680,10 @@ def _explain(request, result, message: str, history: str = "") -> str:
 
 def _public_quote(description: str, allow_clearance: bool, limit: int = 1200) -> str:
     if allow_clearance:
-        return description[:limit]
+        return _hide_ids(description)[:limit]
     kept = []
     for line in description.splitlines():
         if re.search(r"(?i)clearance|polygraph|top secret|ts/sci", line):
             continue
-        kept.append(line)
-    return "\n".join(kept)[:limit]
+        kept.append(_hide_ids(line))
+    return "\n".join(part for part in kept if part)[:limit]

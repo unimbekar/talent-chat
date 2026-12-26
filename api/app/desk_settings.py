@@ -16,16 +16,36 @@ from app.core.engines import QWEN38_TAG, QWEN4_TAG, engine_for
 from app.models import Setting
 
 THEME_KEY = "theme"
+BACKDROP_KEY = "backdrop"
 MODELS_KEY = "local_models"
 CHAT_KEY = "llm_model"
 ASSISTANT_KEY = "assistant_model"
 JOB_MATCH_TOP_KEY = "job_match_top"
 JOB_MATCH_MIN_KEY = "job_match_min_pct"
+CAREERS_PAY_KEY = "careers_pay"
+BANNER_TEXT_KEY = "banner_text"
+BANNER_SPEED_KEY = "banner_speed"
+BANNER_ENABLED_KEY = "banner_enabled"
 
 JOB_MATCH_TOP_DEFAULT = 3
 JOB_MATCH_MIN_DEFAULT = 75
+BANNER_SPEED_DEFAULT = 40
+BANNER_SPEED_MIN = 16
+BANNER_SPEED_MAX = 80
+BANNER_TEXT_MAX = 400
+BANNER_TEXT_DEFAULT = (
+    "Janus Soft pays 100% of the employee medical, dental, and vision premium"
+    "  ·  Unlimited paid time off"
+    "  ·  401(k) match of 10% of the employee contribution"
+    "  ·  Referral bonus up to $10,000"
+    "  ·  Company-paid life insurance and short-term disability"
+    "  ·  Up to $3,000 a year for training and tuition"
+)
 
-THEMES = ("dark", "light")
+THEMES = ("dark", "light", "mist", "sand", "dusk")
+LIGHT_THEMES = ("light", "mist", "sand")
+BACKDROPS = ("plain", "operations", "datacenter", "network", "circuit", "workstation")
+BACKDROP_DEFAULT = "operations"
 TAG = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}$")
 MAX_MODELS = 24
 
@@ -53,6 +73,11 @@ def read_theme(session: Session) -> str:
     return value if value in THEMES else "dark"
 
 
+def read_backdrop(session: Session) -> str:
+    value = _value(session, BACKDROP_KEY)
+    return value if value in BACKDROPS else BACKDROP_DEFAULT
+
+
 def _bounded_int(session: Session, key: str, default: int, low: int, high: int) -> int:
     raw = _value(session, key)
     if not raw:
@@ -72,6 +97,35 @@ def read_job_match_top(session: Session) -> int:
 
 def read_job_match_min_pct(session: Session) -> int:
     return _bounded_int(session, JOB_MATCH_MIN_KEY, JOB_MATCH_MIN_DEFAULT, 50, 100)
+
+
+def read_careers_pay(session: Session) -> bool:
+    """Take-home pay stays on until an admin turns it off."""
+    value = _value(session, CAREERS_PAY_KEY).lower()
+    return value not in {"0", "false", "off", "no"}
+
+
+def clean_banner_text(raw: str) -> str:
+    text = re.sub(r"\s+", " ", (raw or "").strip())
+    if len(text) > BANNER_TEXT_MAX:
+        raise ValueError(f"Banner text can be at most {BANNER_TEXT_MAX} characters.")
+    return text
+
+
+def read_banner_text(session: Session) -> str:
+    row = _row(session, BANNER_TEXT_KEY)
+    if row is None:
+        return BANNER_TEXT_DEFAULT
+    return (row.value or "").strip()
+
+
+def read_banner_speed(session: Session) -> int:
+    return _bounded_int(session, BANNER_SPEED_KEY, BANNER_SPEED_DEFAULT, BANNER_SPEED_MIN, BANNER_SPEED_MAX)
+
+
+def read_banner_enabled(session: Session) -> bool:
+    value = _value(session, BANNER_ENABLED_KEY).lower()
+    return value not in {"0", "false", "off", "no"}
 
 
 def valid_tag(tag: str) -> bool:

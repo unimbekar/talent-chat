@@ -65,12 +65,13 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
         const next = readAccount(data);
         setAccount(next);
         if (next) markDeskBrowser();
+        else router.push("/admin/login");
       })
       .catch(() => undefined);
     return () => {
       live = false;
     };
-  }, [signingIn]);
+  }, [signingIn, router]);
 
   function changePanel(mode: PanelMode) {
     setPanel(mode);

@@ -28,6 +28,7 @@ type JobRow = {
   archived_at?: string | null;
   description_source: string;
   needs_review: boolean;
+  source_line: string | null;
   last_seen_at: string | null;
   description_note: string | null;
   posting_paragraphs?: string[];
@@ -395,7 +396,8 @@ export default function JobsPage() {
   }
 
   function matchesJob(job: JobRow): boolean {
-    const haystack = `${job.requisition_code} ${job.external_req || ""} ${fundingLabel(job)} ${job.title || ""} ${job.location || ""} ${(job.tags || []).join(" ")}`.toLowerCase();
+    const fundingWords = job.funding === "proposed" ? "Proposed proposal" : fundingLabel(job);
+    const haystack = `${job.requisition_code} ${job.external_req || ""} ${fundingWords} ${job.source_line || ""} ${job.title || ""} ${job.location || ""} ${(job.tags || []).join(" ")}`.toLowerCase();
     return haystack.includes(query.trim().toLowerCase()) && hasTag(job.tags, tag);
   }
 

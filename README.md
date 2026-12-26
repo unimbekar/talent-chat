@@ -2,6 +2,8 @@
 
 This repository is the recruiting assistant for [Janus Soft Inc.](https://www.janus-soft.com): a public job chat and a recruiter desk. Phase 1 runs on an NVIDIA DGX Spark with Docker Compose. The public site is the AWS stack in [aws_deploy.md](aws_deploy.md). Recruiters there sign in with a `@janus-soft.com` Google account and can import résumés from Drive or from S3. Email sending is still a later phase.
 
+To stand the same stack up on a new machine, start at [Recreate on another machine](#recreate-on-another-machine). Day-to-day start and stop stay in [Start, restart, and stop on the DGX Spark](#start-restart-and-stop-on-the-dgx-spark).
+
 ## Design
 
 Two rooms share one building. Visitors never enter the recruiter room.
@@ -62,7 +64,7 @@ Pipeline is one person sent for one job, from Submitted through salary and inter
 
 | File | What it is |
 | --- | --- |
-| [README.md](README.md) | The design, the screens, how to run Phase 1, and how a résumé is scored. |
+| [README.md](README.md) | The design, the screens, how to recreate the stack on another machine, how to run Phase 1, and how a résumé is scored. |
 | [SPEC.md](SPEC.md) | Product specification. Section 5 records both the stored rank score and the line coverage the recruiter sees. |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | How the pieces fit, including the Review screen. |
 | [postgres.md](postgres.md) | Database setup: connect, read, purge, and troubleshoot `talent`. |
@@ -300,24 +302,260 @@ Aim for about **$50–90 per month** after the AWS move. Hard ceiling **$300**. 
 
 Embeddings run in-process with `nomic-ai/nomic-embed-text-v1.5` via FastEmbed, 768 dimensions. Do not mix embedding models.
 
+## Recreate on another machine
+
+A new machine can run this project from git alone. The live desk data, passwords, and model files stay on the old machine unless you copy them on purpose. Follow the steps in order. Commands assume a Linux host with Docker.
+
+### What the new machine needs
+
+| Need | Why |
+| --- | --- |
+| Git | Clone `git@github.com:unimbekar/talent-chat.git` or `https://github.com/unimbekar/talent-chat.git` |
+| Docker Engine and the Compose plugin | Builds and runs `web`, `api`, `postgres`, and `ollama-bridge` |
+| About 20 GB free disk for images, plus room for the chat model | The API image bakes the embedding model. A local chat model is a separate download of roughly 20–25 GB |
+| Outbound HTTPS | First start crawls `https://www.janus-soft.com/career` when `CRAWL_ON_START` is true |
+| `aarch64` / `arm64`, or a plan for `x86_64` | `docker-compose.yml` pins `platform: linux/arm64` for the Spark and AWS Graviton |
+
+Check the basics:
+
+```bash
+uname -m
+docker compose version
+docker info >/dev/null
+```
+
+On `x86_64`, either install the QEMU binfmt handlers and leave the arm64 pin, or edit every `platform: linux/arm64` line in `docker-compose.yml` to `linux/amd64` before the first build. Mixing the two platforms in one file will fail.
+
+Ollama is optional for a first look. Keyword search, job cards, and résumé line coverage still work when the model is down. Chat sentences then say explanations are unavailable. Install Ollama only if you want those sentences. See [llm.md](llm.md).
+
+Python, Node, and `uv` are not required to run the site. The images install their own runtimes. `uv` is only needed for the host test environment in [TESTING.md](TESTING.md).
+
+### What git does not contain
+
+These stay off GitHub. A clone is not a copy of the running Spark.
+
+| Left behind | Where it lives on a running machine |
+| --- | --- |
+| `.env` | Repository root. Copy from `.env.example` and edit |
+| Admin password hash | `secrets/admin_password_hash` |
+| Jobs, candidates, desk accounts, settings | Docker volume `talent-chat_pgdata` |
+| Uploaded résumés | Docker volume `talent-chat_uploads` |
+| Chosen chat model | `runtime/desired-model.json`, written by the desk |
+| Ollama / vLLM weights | The host model server, not Compose |
+| Résumé library share | Host path in `RESUME_HOST_DIR` and `RESUME_LIBRARY_HOST` |
+| AWS login for S3 ingest | `~/.aws` on the host |
+
+Do not commit `.env`, `secrets/`, real résumés, or database dumps.
+
+### Clone and prepare files
+
+```bash
+git clone https://github.com/unimbekar/talent-chat.git
+cd talent-chat
+cp .env.example .env
+mkdir -p secrets runtime
+```
+
+Create `secrets/admin_password_hash` as a **file** before the first `docker compose up`. If that path is missing, Docker creates a directory there and sign-in cannot read a hash.
+
+```bash
+touch secrets/admin_password_hash
+```
+
+Set a session secret in `.env`:
+
+```bash
+python3 -c "import secrets; print(secrets.token_urlsafe(48))"
+```
+
+Paste that value into `SESSION_SECRET`. Leave `ADMIN_PASSWORD_HASH` blank when you use the hash file.
+
+Write the admin hash. The hash contains `$`. Compose expands `$` in `.env`, so keep the raw hash in the file:
+
+```bash
+# After the API image exists. Leave the terminal attached so the command can ask twice.
+docker compose build api
+docker compose run --rm --no-deps --entrypoint /app/.venv/bin/python api -m app.hashpw > secrets/admin_password_hash
+```
+
+That command asks for the password twice and writes only the hash. To pass the password on stdin instead:
+
+```bash
+printf '%s\n' 'your-password' | docker compose run --rm --no-deps -T --entrypoint /app/.venv/bin/python api -m app.hashpw > secrets/admin_password_hash
+```
+
+If `uv` is already installed on the host, this is equivalent:
+
+```bash
+cd api
+uv sync --group dev
+printf '%s\n' 'your-password' | uv run python -m app.hashpw > ../secrets/admin_password_hash
+cd ..
+```
+
+Sign in later as `admin@janus-soft.com` with that password. After the first successful sign-in, a password change at `/admin/password` is stored in the database and is what sign-in checks from then on.
+
+### Edit `.env` for the new host
+
+Keep the database passwords in `.env` in agreement with the three `DATABASE_*` URLs. The example file uses local defaults. Change them on any machine that other people can reach.
+
+Set these for the new host:
+
+| Variable | What to set |
+| --- | --- |
+| `WEB_PORT` | Host port for the site. The example uses `3000`. This Spark uses `3010` |
+| `SESSION_SECRET` | The random string above |
+| `LLM_BASE_URL` | `http://host.docker.internal:11434/v1` when Ollama runs on the same machine |
+| `LLM_MODEL` | An Ollama tag that `ollama list` shows, for example `qwen3.6:latest` |
+| `PUBLIC_BASE_URL` | The URL people will type, such as `http://localhost:3000` |
+| `RESUME_HOST_DIR` | Folder of résumés for Ingest. On a machine without the Spark share, use `./data/resumes` |
+| `RESUME_LIBRARY_HOST` | Parent library folder. On a machine without the Spark share, use `./data/library` |
+| `CRAWL_ON_START` | `true` for a fresh database so the first start loads open jobs |
+
+If the Synology paths are absent, create local folders and point `.env` at them:
+
+```bash
+mkdir -p data/resumes data/library
+```
+
+```bash
+RESUME_HOST_DIR=./data/resumes
+RESUME_LIBRARY_HOST=./data/library
+```
+
+Create the AWS directory even if you will not use S3 ingest. Compose mounts `~/.aws` into the API container:
+
+```bash
+mkdir -p "$HOME/.aws"
+```
+
+S3 ingest also needs a working `aws login` on that host. The container does not keep its own access key.
+
+### Language model on the new machine
+
+The API reaches a host model through `host.docker.internal`. Ollama on this project listens on `127.0.0.1:11434`, so Compose starts `ollama-bridge` to forward `172.17.0.1:11434` to that local port.
+
+```bash
+# optional, for written answers
+ollama pull qwen3.6:latest
+ollama list
+```
+
+Leave `LLM_BACKEND=openai_compat`. The desk Settings page can switch among models that are already installed. A saved choice is written to `runtime/desired-model.json`, which is not in git. On a fresh clone the API uses `LLM_MODEL` from `.env` until an admin saves a model.
+
+Qwen 3.8 NVFP4 on port `18765` is a Spark vLLM setup. A new machine does not need that server. Details are in [llm.md](llm.md).
+
+Embeddings stay inside the API image (`nomic-ai/nomic-embed-text-v1.5`). Do not point embeddings at Ollama’s `nomic-embed-text`.
+
+### Start and verify
+
+From the repository root:
+
+```bash
+docker compose up -d --build
+docker compose ps
+```
+
+The first build takes several minutes. `ollama-bridge` uses the `talent-chat-api` image, so build `api` first if Compose tries to pull that name and fails:
+
+```bash
+docker compose build api
+docker compose up -d --build
+```
+
+`postgres` and `api` should become `(healthy)`. `web` waits for `api`. The first start can take up to a minute while migrations run and the careers crawl fills jobs.
+
+Use the port from `WEB_PORT`:
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:18000/health
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:${WEB_PORT:-3000}/jobs
+```
+
+Both should print `200`. Then open:
+
+- Careers: `http://localhost:<WEB_PORT>/jobs`
+- Benefits: `http://localhost:<WEB_PORT>/jobs/benefits`
+- Take-home: `http://localhost:<WEB_PORT>/jobs/pay`
+- Desk: `http://localhost:<WEB_PORT>/admin`
+
+On this Spark the editor browser refuses `localhost`. Use the LAN address in [Start the first time](#start-the-first-time). Postgres stays on `127.0.0.1:5432`. The API is published on `127.0.0.1:18000`.
+
+A fresh database has jobs after a successful crawl and no candidates until someone applies or you import résumés. Settings such as theme, take-home, and the benefits banner start from the code defaults until an admin saves them.
+
+Add a recruiter after the stack is healthy:
+
+```bash
+docker compose exec -it api python -m app.desk_users add recruiter@janus-soft.com --role recruiter --name "Recruiter"
+```
+
+The command asks for the password. It does not take the password as an argument.
+
+If chat explanations stay unavailable, run `scripts/troubleshoot.sh` and read [llm.md](llm.md).
+
+### Move an existing desk
+
+A recreate from git starts empty. To carry the Spark desk to another machine, copy data after the new stack has started once and applied migrations.
+
+1. On the old machine, dump the database and keep the uploads volume:
+
+   ```bash
+   docker exec talent-chat-postgres-1 pg_dump -U postgres -d talent --format=custom > talent.dump
+   docker run --rm -v talent-chat_uploads:/from -v "$PWD":/to alpine tar -C /from -czf /to/uploads.tgz .
+   ```
+
+2. Copy `talent.dump`, `uploads.tgz`, and, if you still need the old sign-in, `secrets/admin_password_hash`. Copy `.env` only through a private channel. Do not put those files in git.
+
+3. On the new machine, start the stack, stop the writers, then restore:
+
+   ```bash
+   docker compose up -d
+   docker compose stop api web
+   docker exec -i talent-chat-postgres-1 pg_restore -U postgres -d talent --clean --if-exists < talent.dump
+   docker run --rm -v talent-chat_uploads:/to -v "$PWD":/from alpine tar -C /to -xzf /from/uploads.tgz
+   docker compose up -d api web
+   ```
+
+4. Pull the same chat model the old desk used, or set `LLM_MODEL` to a tag the new host actually has, then open Settings and save that model.
+
+5. Point `RESUME_HOST_DIR` at the résumé library on the new host, or import again from Ingest.
+
+`pg_restore --clean` replaces objects in `talent`. Run it only against the new machine’s database. [postgres.md](postgres.md) covers roles, connections, and a full wipe.
+
+### This Spark, after a recreate
+
+These values are true of the current Spark. A new machine should use its own addresses and paths.
+
+| Item | This Spark |
+| --- | --- |
+| Checkout | `~/spark-dev-workspace/projects/talent-chat` |
+| CPU | `aarch64` |
+| `WEB_PORT` | `3010` |
+| Careers on the LAN | `http://192.168.1.189:3010/jobs` |
+| Résumé library | `/mnt/synology/janus-soft` |
+| Model server | Ollama on the host, optional vLLM on `18765` |
+
 ## Run Phase 1 on the DGX Spark
 
-The Compose stack is `web`, `api`, and `postgres` (`pgvector/pgvector:pg16`). Images are built for `linux/arm64`.
+The Compose stack is `web`, `api`, `postgres` (`pgvector/pgvector:pg16`), and `ollama-bridge`. Images are built for `linux/arm64`. The full checklist for a new computer is [Recreate on another machine](#recreate-on-another-machine).
 
 1. Copy the environment file and set a session secret:
 
    ```bash
    cp .env.example .env
+   mkdir -p secrets runtime
    ```
 
-   Set `SESSION_SECRET` to a long random string. Leave `ADMIN_PASSWORD_HASH` blank if you use the hash file below.
+   Set `SESSION_SECRET` to a long random string. Leave `ADMIN_PASSWORD_HASH` blank if you use the hash file below. On this Spark, set `WEB_PORT=3010` if that is the port you already publish.
 
-2. Create the admin password hash (argon2id). The hash contains `$` characters. Docker Compose expands `$` in the project `.env`, so either write each `$` as `$$` in `ADMIN_PASSWORD_HASH`, or store the raw hash in a file and set `ADMIN_PASSWORD_HASH_FILE`:
+2. Create the admin password hash (argon2id). The hash contains `$` characters. Docker Compose expands `$` in the project `.env`, so either write each `$` as `$$` in `ADMIN_PASSWORD_HASH`, or store the raw hash in a file. Create `secrets/admin_password_hash` as a file before the first start (`touch secrets/admin_password_hash` is enough until the hash is written):
 
    ```bash
    cd api
    printf '%s\n' 'your-password' | uv run python -m app.hashpw > ../secrets/admin_password_hash
    ```
+
+   If `uv` is not installed, build the API image and run `python -m app.hashpw` inside it, as in [Clone and prepare files](#clone-and-prepare-files).
 
    `docker-compose.yml` mounts `secrets/admin_password_hash` at `/run/secrets/admin_password_hash` and sets `ADMIN_PASSWORD_HASH_FILE` to that path. `secrets/` and `.env` are gitignored. After the desk is running, sign in as `admin@janus-soft.com` with that password. A signed-in recruiter can change the password at `/admin/password`. That change is stored in the database and is what sign-in checks from then on.
 
@@ -328,7 +566,7 @@ The Compose stack is `web`, `api`, and `postgres` (`pgvector/pgvector:pg16`). Im
    LLM_MODEL=qwen3.6:latest
    ```
 
-   Compose adds `host.docker.internal` so the API container can reach a model server on the host. Keyword search and résumé line coverage still work when that server is stopped. Explanations then say they are unavailable.
+   Compose adds `host.docker.internal` so the API container can reach a model server on the host. Keyword search and résumé line coverage still work when that server is stopped. Explanations then say they are unavailable. The desk can later save a different installed model in Settings.
 
 4. Start the stack from the repository root:
 
@@ -338,13 +576,13 @@ The Compose stack is `web`, `api`, and `postgres` (`pgvector/pgvector:pg16`). Im
 
    Day-to-day start, restart, and stop commands are in [Start, restart, and stop on the DGX Spark](#start-restart-and-stop-on-the-dgx-spark).
 
-   Public careers page: [http://localhost:3000/jobs](http://localhost:3000/jobs)
+   Public careers page: `http://localhost:<WEB_PORT>/jobs`
 
-   Recruiter sign-in: [http://localhost:3000/admin](http://localhost:3000/admin)
+   Recruiter sign-in: `http://localhost:<WEB_PORT>/admin`
 
-   `WEB_PORT` defaults to 3000. If that host port is taken, set `WEB_PORT` in `.env` and open `http://localhost:<WEB_PORT>/jobs`.
+   `WEB_PORT` defaults to 3000. This Spark uses `3010`. If that host port is taken, set `WEB_PORT` in `.env` and open `http://localhost:<WEB_PORT>/jobs`.
 
-   Postgres is published only on `127.0.0.1:5432`. The API port stays on the Compose network. The first start crawls `https://www.janus-soft.com/career` when `CRAWL_ON_START` is true.
+   Postgres is published only on `127.0.0.1:5432`. The API is published on `127.0.0.1:18000`. The first start crawls `https://www.janus-soft.com/career` when `CRAWL_ON_START` is true.
 
 ## Start, restart, and stop on the DGX Spark
 
@@ -397,8 +635,8 @@ docker compose start
 
 4. Open the app. The host port comes from `WEB_PORT` in `.env` (this Spark uses `3010`; the default is `3000`):
 
-   - Public careers page: `http://localhost:3010/jobs`
-   - Recruiter desk: `http://localhost:3010/admin`
+   - Public careers page: `http://localhost:<WEB_PORT>/jobs`
+   - Recruiter desk: `http://localhost:<WEB_PORT>/admin`
 
    From the editor browser on this machine, `localhost` is refused. Use the Spark LAN address, `http://192.168.1.189:3010/jobs`. From a laptop over Tailscale, use the Spark's Tailscale address, `http://100.65.241.97:3010/jobs`. The web port listens on all interfaces. Postgres stays on `127.0.0.1` only.
 
@@ -438,7 +676,7 @@ docker compose logs web --tail 50
 docker compose logs ollama-bridge --tail 20 # should show the 172.17.0.1:11434 listen line
 docker compose top                          # processes inside each container
 docker stats --no-stream                    # CPU and memory right now
-curl -s -o /dev/null -w '%{http_code}\n' http://localhost:3010/jobs   # expect 200
+curl -s -o /dev/null -w '%{http_code}\n' http://localhost:3010/jobs   # expect 200; use WEB_PORT if it is not 3010
 curl -s -o /dev/null -w '%{http_code}\n' http://localhost:3010/api/health    # expect 200
 docker compose exec api /app/.venv/bin/python -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8000/health').read())"
 ss -ltnp | grep 3010                        # who owns the web port
@@ -453,6 +691,10 @@ ss -ltnp | grep 3010                        # who owns the web port
 | S3 check says the server has no AWS credentials | Run `aws login` on the Spark, then `docker compose restart api`. The API container reads `~/.aws` from the Spark. It does not keep its own access key |
 | S3 check says the login credential provider needs `botocore[crt]` | Rebuild the API image: `docker compose up -d --build api` |
 | A code change is not on the page | `docker compose up -d --build api web` |
+| Compose fails on `linux/arm64` or `no matching manifest` | This file pins arm64. On `x86_64`, change the platform lines or install QEMU, as in [Recreate on another machine](#recreate-on-another-machine) |
+| Admin sign-in fails on a new machine | Confirm `secrets/admin_password_hash` is a file with an argon2 hash, not a directory. Recreate the hash if Docker created a folder at that path |
+| Ingest cannot see the Spark résumé share | Set `RESUME_HOST_DIR` and `RESUME_LIBRARY_HOST` to folders that exist on this host, then `docker compose up -d` |
+| `api` fails to start because a bind mount is missing | Create `secrets/admin_password_hash`, `runtime/`, and `~/.aws`, and point the résumé paths at real folders |
 
 Do not commit real résumés, `.env`, or `secrets/`. Use synthetic résumés in git. On this Spark, `aws login` plus the `~/.aws` mount lets Ingest read an S3 folder such as `/janus-soft-jobs-chat/Resume-Refined/AI Engineer`. On the AWS site, a recruiter signed in with Google can import a Drive folder, or files already in S3.
 

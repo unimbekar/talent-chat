@@ -1,12 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { FileText, Gift, LayoutGrid, List, MapPin, MessageCircle, Search } from "lucide-react";
+import { FileText, Gift, LayoutGrid, List, MapPin, MessageCircle, Search, Sparkles, Wallet } from "lucide-react";
 
 import { ApplyDialog, type OpenRole } from "@/components/careers/apply-dialog";
 import { AskDesk } from "@/components/careers/ask-desk";
+import { BenefitsBanner } from "@/components/careers/benefits-banner";
 import { JobDetailDialog } from "@/components/careers/job-detail";
+import { Welcome } from "@/components/careers/welcome";
 import { BrandMark, useBrand } from "@/components/brand";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,15 +17,18 @@ import { trackVisit } from "@/lib/visit";
 export default function ChatPage() {
   const brand = useBrand();
   const [jobs, setJobs] = useState<OpenRole[]>([]);
+  const [catalog, setCatalog] = useState<OpenRole[]>([]);
   const [query, setQuery] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [searching, setSearching] = useState(false);
   const [applyCode, setApplyCode] = useState("");
   const [viewCode, setViewCode] = useState("");
   const closeView = useCallback(() => setViewCode(""), []);
   const [desk, setDesk] = useState(false);
   const [deskAsk, setDeskAsk] = useState<{ id: number; text: string } | null>(null);
   const [view, setView] = useState<"cards" | "list">("cards");
+  const [askDraft, setAskDraft] = useState("");
 
   useEffect(() => {
     const saved = sessionStorage.getItem("jobs-view");
@@ -54,21 +59,42 @@ export default function ChatPage() {
           setError(body.message || "Open roles could not be loaded.");
           return;
         }
+        setError("");
+        setCatalog(body.jobs || []);
         setJobs(body.jobs || []);
       })
       .catch(() => setError("Open roles could not be loaded."))
       .finally(() => setLoading(false));
   }, []);
 
-  const shown = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    if (!needle) return jobs;
-    return jobs.filter((job) =>
-      [job.requisition_code, job.title, job.location, job.blurb].filter(Boolean).some((value) => String(value).toLowerCase().includes(needle)),
-    );
-  }, [jobs, query]);
+  useEffect(() => {
+    const needle = query.trim();
+    if (!needle) {
+      setJobs(catalog);
+      setSearching(false);
+      return;
+    }
+    const handle = window.setTimeout(() => {
+      setSearching(true);
+      fetch(`/api/public/jobs?q=${encodeURIComponent(needle)}`)
+        .then(async (response) => {
+          const body = await response.json().catch(() => ({ jobs: [] }));
+          if (!response.ok) {
+            setError(body.message || "Open roles could not be loaded.");
+            return;
+          }
+          setError("");
+          setJobs(body.jobs || []);
+        })
+        .catch(() => setError("Open roles could not be loaded."))
+        .finally(() => setSearching(false));
+    }, 250);
+    return () => window.clearTimeout(handle);
+  }, [query, catalog]);
 
-  const applying = jobs.find((job) => job.requisition_code === applyCode) || null;
+  const shown = jobs;
+
+  const applying = catalog.find((job) => job.requisition_code === applyCode) || jobs.find((job) => job.requisition_code === applyCode) || null;
 
   function askAbout(text: string) {
     setDesk(true);
@@ -84,7 +110,7 @@ export default function ChatPage() {
         <div className="careers-noise" />
       </div>
 
-      <header className="careers-bar relative z-20 flex items-center justify-between gap-4 px-4 py-3 sm:px-6">
+      <header className="careers-bar relative z-20 flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
         <div className="flex min-w-0 items-center gap-3">
           <BrandMark className="size-10 rounded-2xl ring-1 ring-white/10" />
           <div className="min-w-0">
@@ -92,56 +118,120 @@ export default function ChatPage() {
             <p className="careers-kicker">Careers</p>
           </div>
         </div>
-        <div className="flex items-center gap-3">
-          <Link href="/jobs/benefits" className="inline-flex items-center gap-1.5 text-sm text-white/70 underline-offset-4 hover:text-white hover:underline">
-            <Gift className="size-3.5" /> Benefits
-          </Link>
+        <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-3">
+          <nav className="careers-nav" aria-label="Candidate pages">
+            <Link href="/jobs/benefits">
+              <Gift className="size-3.5" /> Benefits
+            </Link>
+            {brand.careers_pay && (
+              <Link href="/jobs/pay">
+                <Wallet className="size-3.5" /> Take-home
+              </Link>
+            )}
+          </nav>
           <a href={brand.careers_url} className="hidden text-sm text-white/55 hover:text-white sm:inline">
             Company site
           </a>
-          <Button asChild variant="outline" size="sm" className="careers-quiet">
-            <Link href="/admin/login?as=admin">Admin sign in</Link>
-          </Button>
-          <Button asChild variant="outline" size="sm" className="careers-quiet">
-            <Link href="/admin/login?as=recruiter">Recruiter sign in</Link>
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button asChild variant="outline" size="sm" className="careers-quiet">
+              <Link href="/admin/login?as=admin">Admin</Link>
+            </Button>
+            <Button asChild variant="outline" size="sm" className="careers-quiet">
+              <Link href="/admin/login?as=recruiter">Recruiter</Link>
+            </Button>
+          </div>
         </div>
       </header>
 
+      <BenefitsBanner />
+
       <div className="relative z-10 flex min-h-0 flex-1">
         <div className="min-w-0 flex-1 overflow-y-auto">
-          <section className="mx-auto grid w-full max-w-5xl gap-6 px-5 py-8 sm:px-8 sm:py-16 lg:grid-cols-[1.3fr_0.7fr] lg:items-end lg:gap-10 lg:py-20">
+          <section className="mx-auto grid w-full max-w-5xl gap-6 px-5 py-8 sm:px-8 sm:py-14 lg:grid-cols-[1.25fr_0.75fr] lg:items-start lg:gap-8 lg:py-16">
             <div className="flex flex-col gap-5">
-              <p className="careers-kicker">Open roles</p>
+              <p className="careers-kicker inline-flex items-center gap-2">
+                <Sparkles className="size-3.5" /> AI careers desk
+              </p>
               <h1 className="careers-display">{brand.tagline}</h1>
               <p className="careers-lead">
-                Browse every open posting, ask about a skill, a city, or a company document, and apply with your résumé. Janus Soft Job Matching scores it against the role as soon as you upload.
+                Ask the AI in your own words. It reads the open postings and the company answers, then shows the roles that fit.
+                {brand.careers_pay ? " Search any term, apply from the job, and see take-home pay." : " Search any term and apply from the job."}
               </p>
-              <Link href="/jobs/benefits" className="inline-flex w-fit items-center gap-2 text-sm text-white/80 underline-offset-4 hover:text-white hover:underline">
-                <Gift className="size-4" /> See the full benefits guide
-              </Link>
-              <div className="careers-trace" aria-hidden="true" />
+              <form
+                className="careers-card flex max-w-xl items-center gap-2 rounded-2xl p-1.5"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  if (!askDraft.trim()) return;
+                  askAbout(askDraft.trim());
+                  setAskDraft("");
+                }}
+              >
+                <label className="sr-only" htmlFor="careers-ask">
+                  Ask the AI about a job or a benefit
+                </label>
+                <Sparkles className="ml-2 size-4 shrink-0 text-white/45" />
+                <Input
+                  id="careers-ask"
+                  value={askDraft}
+                  onChange={(event) => setAskDraft(event.target.value)}
+                  placeholder={brand.careers_pay ? "Skill, city, or pay" : "Skill, city, or job code"}
+                  className="border-0 bg-transparent shadow-none"
+                />
+                <Button type="submit" className="careers-action shrink-0 rounded-xl">
+                  Ask the AI
+                </Button>
+              </form>
+              <div className="grid grid-cols-2 gap-2">
+                <button type="button" onClick={() => askAbout("What open roles do you have?")} className="careers-tile">
+                  <span className="careers-tile-icon"><Sparkles className="size-4" /></span>
+                  <span>
+                    <span className="block text-sm font-medium">Ask the AI</span>
+                    <span className="mt-0.5 block text-xs leading-5 text-white/55">A skill, a city, or a benefit</span>
+                  </span>
+                </button>
+                <button type="button" onClick={() => document.getElementById("job-search")?.focus()} className="careers-tile">
+                  <span className="careers-tile-icon"><Search className="size-4" /></span>
+                  <span>
+                    <span className="block text-sm font-medium">Search jobs</span>
+                    <span className="mt-0.5 block text-xs leading-5 text-white/55">Any word in a posting</span>
+                  </span>
+                </button>
+                <Link href="/jobs/benefits" className="careers-tile">
+                  <span className="careers-tile-icon"><Gift className="size-4" /></span>
+                  <span>
+                    <span className="block text-sm font-medium">Benefits</span>
+                    <span className="mt-0.5 block text-xs leading-5 text-white/55">The full guide</span>
+                  </span>
+                </Link>
+                {brand.careers_pay && (
+                  <Link href="/jobs/pay" className="careers-tile">
+                    <span className="careers-tile-icon"><Wallet className="size-4" /></span>
+                    <span>
+                      <span className="block text-sm font-medium">Take-home</span>
+                      <span className="mt-0.5 block text-xs leading-5 text-white/55">Pay after tax and benefits</span>
+                    </span>
+                  </Link>
+                )}
+              </div>
+              <Welcome onAsk={() => askAbout("What open roles do you have?")} onSearch={() => document.getElementById("job-search")?.focus()} />
               <p className="max-w-lg text-xs leading-5 text-white/45">
                 A current TS/SCI with Full Scope Polygraph is required.
               </p>
             </div>
-            <div className="careers-card rounded-2xl p-5 lg:hidden">
-              <p className="careers-kicker">Ask in plain language</p>
-              <div className="mt-4 flex flex-col gap-2">
+            <div className="careers-card rounded-2xl p-5">
+              <p className="careers-kicker">What the AI can do</p>
+              <ol className="mt-4 space-y-3 text-sm text-white/75">
+                <li className="flex gap-3"><span className="careers-index">01</span> Answer in plain language from the postings and company documents</li>
+                <li className="flex gap-3"><span className="careers-index">02</span> Find a role from any word in the title, city, or description</li>
+                <li className="flex gap-3"><span className="careers-index">03</span> {brand.careers_pay ? "Open take-home pay and show how benefits change it" : "Open the benefits guide"}</li>
+              </ol>
+              <div className="mt-5 flex flex-col gap-2">
                 {brand.examples.slice(0, 3).map((example) => (
                   <button key={example} type="button" onClick={() => askAbout(example)} className="careers-chip rounded-xl px-3 py-2 text-left text-sm">
                     {example}
                   </button>
                 ))}
               </div>
-            </div>
-            <div className="careers-card hidden rounded-2xl p-5 lg:block">
-              <p className="careers-kicker">On this page</p>
-              <ol className="mt-4 space-y-3 text-sm text-white/75">
-                <li className="flex gap-3"><span className="careers-index">01</span> Browse every open posting</li>
-                <li className="flex gap-3"><span className="careers-index">02</span> Ask about a skill, a city, or a document</li>
-                <li className="flex gap-3"><span className="careers-index">03</span> Apply and see the résumé match</li>
-              </ol>
             </div>
           </section>
 
@@ -150,7 +240,7 @@ export default function ChatPage() {
               <div>
                 <h2 className="text-2xl font-medium tracking-tight">All open jobs</h2>
                 <p className="mt-1 font-mono text-xs tracking-wide text-white/45">
-                  {loading ? "Loading" : `${shown.length} of ${jobs.length}`}
+                  {loading ? "Loading" : searching ? "Searching" : `${shown.length} of ${catalog.length}`}
                 </p>
               </div>
               <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
@@ -173,9 +263,9 @@ export default function ChatPage() {
                   </button>
                 </div>
                 <label className="relative w-full sm:w-72">
-                  <span className="sr-only">Filter jobs</span>
+                  <span className="sr-only">Search jobs</span>
                   <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-white/35" />
-                  <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Title, city, or code" className="pl-9" />
+                  <Input id="job-search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Any skill, city, or word" className="pl-9" />
                 </label>
               </div>
             </div>

@@ -8,6 +8,7 @@ import httpx
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.admin.tags import ensure_job_prime
 from app.core.detail_parser import parse_detail_html
 from app.core.embed import Embedder, cosine
 from app.core.listing_parser import parse_listing_html
@@ -161,6 +162,8 @@ def run_crawl(
         job.source_url = row.source_url
         job.last_seen_at = now
         job.needs_review = row.needs_review
+        session.flush()
+        ensure_job_prime(session, job)
         detail_url = row.source_url
         if not detail_url:
             job.needs_review = True

@@ -9,6 +9,7 @@ from app.core.locations import Location, load_locations, match_location_segment
 _CODE = re.compile(r"^([A-Z][0-9]{3,5})(?:\s*-\s*|\s+)(.*)$")
 _STATUS_PREFIX = re.compile(r"(?i)^(proposal|upcoming)\s*-\s*")
 _PROPOSAL_WORD = re.compile(r"(?i)\bpropos(?:al|ed|la)\b")
+_OPENING_COUNT = re.compile(r"(?i)^\d+\s+openings?$")
 _SEPARATOR = re.compile(r"^[-\s]+$")
 _PROGRAM = re.compile(r"^[A-Z]{2,6}$")
 _SITE_ID = re.compile(r"/jobs/(\d+)")
@@ -131,7 +132,8 @@ def _codes_and_funding(parens: list[str]) -> tuple[str | None, str]:
             proposed = True
             leftover = _PROPOSAL_WORD.sub(" ", text)
             leftover = re.sub(r"^[\s\-–—,;/]+|[\s\-–—,;/]+$", "", leftover).strip()
-            if leftover:
+            leftover = re.sub(r"\s+", " ", leftover)
+            if leftover and not _OPENING_COUNT.fullmatch(leftover):
                 codes.append(leftover)
             continue
         codes.append(text)
@@ -143,9 +145,10 @@ def _anchor_pairs(html: str) -> list[tuple[str, str]]:
     for match in re.finditer(r'<a\b[^>]*href="([^"]+)"[^>]*>(.*?)</a>', html, flags=re.I | re.S):
         href, inner = match.group(1), match.group(2)
         # The careers page prints (proposal) in the same paragraph, after the link.
-        after = html[match.end() : match.end() + 500]
+        # Google Sites can split that note across many spans, so read through the paragraph.
+        after = html[match.end() :]
         stop = re.search(r"<a\b|</p>", after, flags=re.I)
-        tail = after[: stop.start()] if stop else ""
+        tail = after[: stop.start()] if stop else after[:2000]
         text = unescape(re.sub(r"<[^>]+>", " ", f"{inner} {tail}"))
         text = re.sub(r"\s+", " ", text).strip()
         if text:

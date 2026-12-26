@@ -20,7 +20,7 @@ router = APIRouter(prefix="/admin", tags=["visitors"])
 
 TOP = 8
 LIVE_MINUTES = 15
-PAGE_LABELS = {"/jobs": "Open jobs", "/jobs/benefits": "Benefits"}
+PAGE_LABELS = {"/jobs": "Open jobs", "/jobs/benefits": "Benefits", "/jobs/pay": "Take-home pay"}
 SOURCE_LABELS = {
     "direct": "Direct or bookmark",
     "email": "Email",
