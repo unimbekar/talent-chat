@@ -1,6 +1,6 @@
 # Postgres
 
-The recruiting assistant stores jobs, résumés, and match scores in one Postgres database named `talent`. Docker Compose runs `pgvector/pgvector:pg16` as the `postgres` service. The data directory is the `talent-chat_pgdata` volume. The port is published only on `127.0.0.1:5432`.
+The recruiting assistant stores jobs, résumés, and match scores in one Postgres database named `talent`. Docker Compose runs `pgvector/pgvector:pg16` as the `postgres` service. The data directory is the Compose project’s `pgdata` volume. On this Spark that volume is `talent-chat_pgdata`. A new clone creates its own empty volume. The port is published only on `127.0.0.1:5432`.
 
 The API applies migrations on startup (`alembic upgrade head`, revision `0001_phase1`) and then sets the `app_admin` and `app_public` passwords from `.env`.
 

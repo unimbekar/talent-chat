@@ -101,9 +101,17 @@ def _public_blurb(text: str | None) -> str:
     return " ".join(kept)[:240]
 
 
+def _public_posting(job: Job) -> str:
+    """Careers-page text only. An admin's internal description stays off the public list."""
+    if job.careers_description_text:
+        return job.careers_description_text
+    if (job.description_source or "") == "careers_page":
+        return job.description_text or ""
+    return ""
+
+
 def _public_search_text(job: Job) -> str:
-    posting = job.careers_description_text or job.description_text or ""
-    return _hide_ids(posting)
+    return _hide_ids(_public_posting(job))
 
 
 def _job_matches(job: Job, terms: list[str]) -> bool:
@@ -136,7 +144,7 @@ def list_jobs(q: str = Query("", max_length=200)):
                     "title": job.title,
                     "location": job.location,
                     "blurb": _public_blurb(
-                        "\n".join(part for part in _posting_paragraphs(job) if len(part) > 60) or job.description_text
+                        "\n".join(part for part in _posting_paragraphs(job) if len(part) > 60) or _public_posting(job)
                     ),
                 }
                 for job in rows
@@ -222,7 +230,9 @@ async def apply(
             {"message": "Too many applications from this network. Please try again later."},
             status_code=429,
         )
-    payload = await file.read() if file is not None else b""
+    payload = await file.read(MAX_RESUME_BYTES + 1) if file is not None else b""
+    if len(payload) > MAX_RESUME_BYTES:
+        return JSONResponse({"message": "That file is larger than 8 MB."}, status_code=400)
     db = admin_session()
     try:
         result = submit_application(

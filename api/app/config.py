@@ -43,7 +43,7 @@ class Settings(BaseSettings):
     )
     chat_examples: str = "Which jobs require Spring Boot?|Java and AWS jobs|Jobs in Chantilly|Do any roles need a clearance?"
     company_email_domain: str = "janus-soft.com"
-    resume_library_host: str = "/mnt/synology/janus-soft"
+    resume_library_host: str = "./data/library"
     crawl_interval_hours: float = 6
     crawl_on_start: bool = False
     warm_resume_cache: bool = True

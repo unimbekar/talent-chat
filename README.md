@@ -73,6 +73,7 @@ Pipeline is one person sent for one job, from Submitted through salary and inter
 | [workflow.md](workflow.md) | How `/chat` and `/admin` reach each API, and which container handles the call. |
 | [KNOWLEDGE.md](KNOWLEDGE.md) | Knowledge base architecture, LangChain and LangGraph, and how a document question is answered. |
 | [TESTING.md](TESTING.md) | How to run the project test script, and what each group covers. |
+| [SECURITY.md](SECURITY.md) | Publish guardrails: what is already protected, what to test, and what to add before a public launch. |
 | [deploy.md](deploy.md) | Phase 1.5: the public instance, Bedrock, private S3, Caddy, and backup restore. |
 | [aws_deploy.md](aws_deploy.md) | CloudFormation deploy for `chat.janus-soft.com`, Google sign-in, and Drive or S3 ingest. |
 | [docs/aws-resources.md](docs/aws-resources.md) | Diagram of every AWS resource the template creates, and the containers on the instance. |
@@ -210,7 +211,7 @@ The icons in `web/public/icons` are drawn from `web/public/brand/logo.svg`. Afte
 
 ## Ingest résumés
 
-`/admin/ingest` reads a folder on the résumé library. The default folder is `/mnt/synology/janus-soft/Candidates`, mounted read-only at `/resumes`. The rest of `/mnt/synology/janus-soft` is mounted read-only at `/library`, so a path such as `/mnt/synology/janus-soft/Resume-Refined` or a short name such as `Upender` also works. A path outside that library is refused.
+`/admin/ingest` reads a folder on the résumé library. A new install mounts the empty local folders `./data/resumes` at `/resumes` and `./data/library` at `/library`. This Spark keeps a gitignored `docker-compose.override.yml` that mounts its own library read-only. A path outside the configured library is refused.
 
 Check the folder first. The page reports how many people it found, how many older copies it will skip, and how many other files it will ignore. Then start the import.
 
@@ -305,7 +306,7 @@ Embeddings run in-process with `nomic-ai/nomic-embed-text-v1.5` via FastEmbed, 7
 
 ## Recreate on another machine
 
-A new machine can run this project from git alone. The live desk data, passwords, and model files stay on the old machine unless you copy them on purpose. Follow the steps in order. Commands assume a Linux host with Docker.
+A new machine can run this project from git alone. Each new application starts with empty data stores and current dates. A clone does not receive this Spark’s database, uploads, résumé library, passwords, or saved desk settings. Follow the steps in order. Commands assume a Linux host with Docker.
 
 ### What the new machine needs
 
@@ -333,20 +334,21 @@ Python, Node, and `uv` are not required to run the site. The images install thei
 
 ### What git does not contain
 
-These stay off GitHub. A clone is not a copy of the running Spark.
+These stay off GitHub. A clone is not a copy of the running Spark. The first start creates empty volumes for that install. Crawl times, applications, and settings dates begin when that install runs.
 
 | Left behind | Where it lives on a running machine |
 | --- | --- |
 | `.env` | Repository root. Copy from `.env.example` and edit |
 | Admin password hash | `secrets/admin_password_hash` |
-| Jobs, candidates, desk accounts, settings | Docker volume `talent-chat_pgdata` |
-| Uploaded résumés | Docker volume `talent-chat_uploads` |
+| Jobs, candidates, desk accounts, settings | Docker volume named after that install’s Compose project |
+| Uploaded résumés | Docker volume named after that install’s Compose project |
 | Chosen chat model | `runtime/desired-model.json`, written by the desk |
 | Ollama / vLLM weights | The host model server, not Compose |
-| Résumé library share | Host path in `RESUME_HOST_DIR` and `RESUME_LIBRARY_HOST` |
-| AWS login for S3 ingest | `~/.aws` on the host |
+| Résumé library | Empty `./data/resumes` and `./data/library` on a new install |
+| AWS login for S3 ingest | Empty `./data/aws` on a new install |
+| Spark library and AWS mounts | Gitignored `docker-compose.override.yml` on this Spark only |
 
-Do not commit `.env`, `secrets/`, real résumés, or database dumps.
+Do not commit `.env`, `secrets/`, real résumés, database dumps, or `docker-compose.override.yml`. Do not restore another machine’s dump into a new install.
 
 ### Clone and prepare files
 
@@ -354,7 +356,7 @@ Do not commit `.env`, `secrets/`, real résumés, or database dumps.
 git clone https://github.com/unimbekar/talent-chat.git
 cd talent-chat
 cp .env.example .env
-mkdir -p secrets runtime
+mkdir -p secrets runtime data/resumes data/library data/aws
 ```
 
 Create `secrets/admin_password_hash` as a **file** before the first `docker compose up`. If that path is missing, Docker creates a directory there and sign-in cannot read a hash.
@@ -409,28 +411,19 @@ Set these for the new host:
 | `LLM_BASE_URL` | `http://host.docker.internal:11434/v1` when Ollama runs on the same machine |
 | `LLM_MODEL` | An Ollama tag that `ollama list` shows, for example `qwen3.6:latest` |
 | `PUBLIC_BASE_URL` | The URL people will type, such as `http://localhost:3000` |
-| `RESUME_HOST_DIR` | Folder of résumés for Ingest. On a machine without the Spark share, use `./data/resumes` |
-| `RESUME_LIBRARY_HOST` | Parent library folder. On a machine without the Spark share, use `./data/library` |
-| `CRAWL_ON_START` | `true` for a fresh database so the first start loads open jobs |
+| `RESUME_HOST_DIR` | Folder of résumés for Ingest. Leave `./data/resumes` on a new install |
+| `RESUME_LIBRARY_HOST` | Parent library folder. Leave `./data/library` on a new install |
+| `AWS_HOST_DIR` | AWS files for S3 ingest. Leave `./data/aws` unless this host has its own login |
+| `COMPOSE_PROJECT_NAME` | Unique name when a second copy runs on the same machine |
+| `CRAWL_ON_START` | `true` for a fresh database so the first start loads open jobs from the public careers page |
 
-If the Synology paths are absent, create local folders and point `.env` at them:
-
-```bash
-mkdir -p data/resumes data/library
-```
+Keep the example résumé and AWS folders. A new install must not mount another machine’s library, database, or `~/.aws`.
 
 ```bash
-RESUME_HOST_DIR=./data/resumes
-RESUME_LIBRARY_HOST=./data/library
+mkdir -p data/resumes data/library data/aws
 ```
 
-Create the AWS directory even if you will not use S3 ingest. Compose mounts `~/.aws` into the API container:
-
-```bash
-mkdir -p "$HOME/.aws"
-```
-
-S3 ingest also needs a working `aws login` on that host. The container does not keep its own access key.
+S3 ingest on a host that already has its own AWS login can set `AWS_HOST_DIR` to that host’s folder. The container does not keep its own access key.
 
 ### Language model on the new machine
 
@@ -482,7 +475,7 @@ Both should print `200`. Then open:
 
 On this Spark the editor browser refuses `localhost`. Use the LAN address in [Start the first time](#start-the-first-time). Postgres stays on `127.0.0.1:5432`. The API is published on `127.0.0.1:18000`.
 
-A fresh database has jobs after a successful crawl and no candidates until someone applies or you import résumés. Settings such as theme, take-home, and the benefits banner start from the code defaults until an admin saves them.
+A fresh database has jobs after a successful crawl and no candidates until someone applies or you import résumés. Crawl finish time, application times, and saved settings dates are written by that install. Settings such as theme, take-home, and the benefits banner start from the code defaults until an admin saves them.
 
 Add a recruiter after the stack is healthy:
 
@@ -494,34 +487,11 @@ The command asks for the password. It does not take the password as an argument.
 
 If chat explanations stay unavailable, run `scripts/troubleshoot.sh` and read [llm.md](llm.md).
 
-### Move an existing desk
+### Each new application starts empty
 
-A recreate from git starts empty. To carry the Spark desk to another machine, copy data after the new stack has started once and applied migrations.
+A clone creates its own Postgres volume, uploads volume, résumé folders, and admin hash. It does not attach to this Spark’s `talent-chat_pgdata`, `talent-chat_uploads`, Synology library, or host AWS files. Do not copy a dump, uploads archive, `.env`, or password hash from another machine into a new install.
 
-1. On the old machine, dump the database and keep the uploads volume:
-
-   ```bash
-   docker exec talent-chat-postgres-1 pg_dump -U postgres -d talent --format=custom > talent.dump
-   docker run --rm -v talent-chat_uploads:/from -v "$PWD":/to alpine tar -C /from -czf /to/uploads.tgz .
-   ```
-
-2. Copy `talent.dump`, `uploads.tgz`, and, if you still need the old sign-in, `secrets/admin_password_hash`. Copy `.env` only through a private channel. Do not put those files in git.
-
-3. On the new machine, start the stack, stop the writers, then restore:
-
-   ```bash
-   docker compose up -d
-   docker compose stop api web
-   docker exec -i talent-chat-postgres-1 pg_restore -U postgres -d talent --clean --if-exists < talent.dump
-   docker run --rm -v talent-chat_uploads:/to -v "$PWD":/from alpine tar -C /to -xzf /from/uploads.tgz
-   docker compose up -d api web
-   ```
-
-4. Pull the same chat model the old desk used, or set `LLM_MODEL` to a tag the new host actually has, then open Settings and save that model.
-
-5. Point `RESUME_HOST_DIR` at the résumé library on the new host, or import again from Ingest.
-
-`pg_restore --clean` replaces objects in `talent`. Run it only against the new machine’s database. [postgres.md](postgres.md) covers roles, connections, and a full wipe.
+If a second copy must run on the same computer, give it a different folder, a different `COMPOSE_PROJECT_NAME`, and free ports. Compose then creates a separate pair of volumes. The first crawl writes that install’s own dates.
 
 ### This Spark, after a recreate
 
@@ -533,7 +503,7 @@ These values are true of the current Spark. A new machine should use its own add
 | CPU | `aarch64` |
 | `WEB_PORT` | `3010` |
 | Careers on the LAN | `http://192.168.1.189:3010/jobs` |
-| Résumé library | `/mnt/synology/janus-soft` |
+| Résumé library | `/mnt/synology/janus-soft`, mounted only by the local override |
 | Model server | Ollama on the host, optional vLLM on `18765` |
 
 ## Run Phase 1 on the DGX Spark
@@ -547,7 +517,7 @@ The Compose stack is `web`, `api`, `postgres` (`pgvector/pgvector:pg16`), and `o
    mkdir -p secrets runtime
    ```
 
-   Set `SESSION_SECRET` to a long random string. Leave `ADMIN_PASSWORD_HASH` blank if you use the hash file below. On this Spark, set `WEB_PORT=3010` if that is the port you already publish.
+   Set `SESSION_SECRET` to a long random string. Leave `ADMIN_PASSWORD_HASH` blank if you use the hash file below. On this Spark, set `WEB_PORT=3010` if that is the port you already publish. Keep `docker-compose.override.yml` on this machine so Ingest still sees the Spark library. A clone does not get that file.
 
 2. Create the admin password hash (argon2id). The hash contains `$` characters. Docker Compose expands `$` in the project `.env`, so either write each `$` as `$$` in `ADMIN_PASSWORD_HASH`, or store the raw hash in a file. Create `secrets/admin_password_hash` as a file before the first start (`touch secrets/admin_password_hash` is enough until the hash is written):
 
@@ -694,8 +664,8 @@ ss -ltnp | grep 3010                        # who owns the web port
 | A code change is not on the page | `docker compose up -d --build api web` |
 | Compose fails on `linux/arm64` or `no matching manifest` | This file pins arm64. On `x86_64`, change the platform lines or install QEMU, as in [Recreate on another machine](#recreate-on-another-machine) |
 | Admin sign-in fails on a new machine | Confirm `secrets/admin_password_hash` is a file with an argon2 hash, not a directory. Recreate the hash if Docker created a folder at that path |
-| Ingest cannot see the Spark résumé share | Set `RESUME_HOST_DIR` and `RESUME_LIBRARY_HOST` to folders that exist on this host, then `docker compose up -d` |
-| `api` fails to start because a bind mount is missing | Create `secrets/admin_password_hash`, `runtime/`, and `~/.aws`, and point the résumé paths at real folders |
+| Ingest cannot see the Spark résumé share | Confirm `docker-compose.override.yml` is present on this Spark, then `docker compose up -d`. A clone should use `./data/resumes` and `./data/library` |
+| `api` fails to start because a bind mount is missing | Create `secrets/admin_password_hash`, `runtime/`, `data/resumes`, `data/library`, and `data/aws` |
 
 Do not commit real résumés, `.env`, or `secrets/`. Use synthetic résumés in git. On this Spark, `aws login` plus the `~/.aws` mount lets Ingest read an S3 folder such as `/janus-soft-jobs-chat/Resume-Refined/AI Engineer`. On the AWS site, a recruiter signed in with Google can import a Drive folder, or files already in S3.
 

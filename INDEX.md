@@ -6,7 +6,7 @@ This is the map of the Markdown files in this repository. Start with [README.md]
 
 | File | What it does |
 | --- | --- |
-| [README.md](README.md) | Product overview, screens, scoring rules, and how to run or recreate the stack on the DGX Spark. Open this first for day-to-day use and for standing the project up on another machine. |
+| [README.md](README.md) | Product overview, screens, scoring rules, and how to run or recreate the stack. A new install starts with empty data stores. Open this first for day-to-day use and for standing the project up on another machine. |
 | [INDEX.md](INDEX.md) | This list. One to three lines on every Markdown file in the repository. |
 | [PROMPT.md](PROMPT.md) | The original Phase 1 kickoff text for a Cursor agent. The application is already built. Do not paste this into a chat that should keep the current matching rules. |
 
@@ -26,7 +26,8 @@ This is the map of the Markdown files in this repository. Start with [README.md]
 | --- | --- |
 | [postgres.md](postgres.md) | How to connect to the `talent` database, which roles exist, how to read tables, and how to purge or troubleshoot Postgres. |
 | [llm.md](llm.md) | Which chat model the Spark uses, how the API calls Ollama, and how FastEmbed embeddings stay separate from that model. |
-| [TESTING.md](TESTING.md) | How to run `scripts/test-project.sh`, what each test group covers, and a short live-site check that does not replace the script. |
+| [TESTING.md](TESTING.md) | How to run `scripts/test-project.sh`, what each test group covers, the pre-publish checks, and a short live-site check that does not replace the script. |
+| [SECURITY.md](SECURITY.md) | Protections already in the app, the checks to run before publishing, and the guardrails to add before a public launch. |
 
 ## Publish and deploy
 

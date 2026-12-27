@@ -1,5 +1,8 @@
 .env
 secrets/
+docker-compose.override.yml
+*.dump
+uploads.tgz
 api/.venv
 api/.cache
 web/node_modules

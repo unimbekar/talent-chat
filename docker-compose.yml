@@ -45,7 +45,7 @@ services:
       TRUSTED_PROXY_HEADER: x-visitor-address
       LOCATIONS_FILE: /app/configs/locations.yaml
       RESUME_FOLDER: /resumes
-      RESUME_LIBRARY_HOST: ${RESUME_LIBRARY_HOST:-/mnt/synology/janus-soft}
+      RESUME_LIBRARY_HOST: ${RESUME_LIBRARY_HOST:-./data/library}
       AWS_REGION: ${AWS_REGION:-us-east-1}
       AWS_SDK_LOAD_CONFIG: "1"
       AWS_CONFIG_FILE: /root/.aws/config
@@ -57,9 +57,9 @@ services:
     volumes:
       - uploads:/app/data/uploads
       - ./secrets/admin_password_hash:/run/secrets/admin_password_hash:ro
-      - ${RESUME_HOST_DIR:-/mnt/synology/janus-soft/Candidates}:/resumes:ro
-      - ${RESUME_LIBRARY_HOST:-/mnt/synology/janus-soft}:/library:ro
-      - ${HOME}/.aws:/root/.aws
+      - ${RESUME_HOST_DIR:-./data/resumes}:/resumes:ro
+      - ${RESUME_LIBRARY_HOST:-./data/library}:/library:ro
+      - ${AWS_HOST_DIR:-./data/aws}:/root/.aws
       - ./runtime:/app/runtime
       - /var/run/docker.sock:/var/run/docker.sock
     depends_on:

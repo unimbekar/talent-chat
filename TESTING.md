@@ -35,6 +35,26 @@ Postgres for the suite is the Compose database, published on the host at `127.0.
 | Jobs and résumés | `test_job_description_save.py`, `test_listing_parser.py`, `test_detail_parser.py`, `test_clearance.py` | Saving a job description, parsing the careers pages, and clearance wording. |
 | Recruiter assistant | `test_assistant.py` | The desk assistant’s tools and scripted model replies. |
 | Desk shell | `test_overview_and_brand.py`, `test_tokens_and_llm.py`, `test_redact_and_skills.py`, `test_resume_facts_cache.py` | Overview counts, brand settings, token limits, redaction, and résumé fact caching. |
+| Pre-publish | `test_prepublish.py` | Health and public config hide secrets. Public jobs hide STAR ids and candidate fields. Desk routes need sign-in. The session cookie is HttpOnly. Apply keeps the FSP gate and rejects oversized or unexpected files. Take-home hides employer cost. Chat is rate-limited per address. Compose keeps Postgres and the API on localhost. |
+
+## Before publishing
+
+Run the full script, then the pre-publish group on its own:
+
+```bash
+./scripts/test-project.sh
+cd api
+.venv/bin/pytest tests/test_prepublish.py -q
+```
+
+Then walk the live site. Do not submit a real application.
+
+1. Open `/jobs`. The list shows open roles. Search for `STAR`. No posting should appear from that id alone.
+2. Open one job. The page must not show STAR, MOON, RV, or an internal requisition string.
+3. Open `/jobs/pay` and `/jobs/benefits`. Take-home must not show a bill rate, fee, or margin.
+4. Open `/admin` while signed out. You should land on sign-in. A recruiter account must not open Settings.
+5. Confirm Postgres answers only on `127.0.0.1:5432`.
+6. If the site will be public, put `/admin` behind Cloudflare Access, set `SESSION_SECURE=true`, and replace the example database passwords. [SECURITY.md](SECURITY.md) lists the rest of the guardrails.
 
 ## Check the running site
 

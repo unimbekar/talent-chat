@@ -386,7 +386,7 @@ _STATE: dict = {
 def library_folder(raw: str, *, default: Path) -> Path:
     """A folder the recruiter named, limited to the mounted résumé library.
 
-    A host path such as /mnt/synology/janus-soft/Resume-Refined is read from
+    A host path under the configured library folder is read from
     the /library mount. A short name is looked up under /resumes and /library.
     """
     text = (raw or "").strip().rstrip("/")

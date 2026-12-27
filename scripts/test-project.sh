@@ -38,6 +38,7 @@ run "Ingest" tests/test_folder_ingest.py tests/test_google_ingest.py tests/test_
 run "Jobs and résumés" tests/test_job_description_save.py tests/test_listing_parser.py tests/test_detail_parser.py tests/test_clearance.py
 run "Recruiter assistant" tests/test_assistant.py
 run "Desk shell" tests/test_overview_and_brand.py tests/test_tokens_and_llm.py tests/test_redact_and_skills.py tests/test_resume_facts_cache.py
+run "Pre-publish" tests/test_prepublish.py
 
 echo
 if [[ "$fail" -eq 0 ]]; then
