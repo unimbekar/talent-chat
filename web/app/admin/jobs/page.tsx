@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { TagChips, TagEditor, TagSelect, hasTag, useTagCatalog } from "@/components/tags";
 import { useCan } from "@/lib/desk";
+import { readCache, writeCache } from "@/lib/page-cache";
 import { reviewHref } from "@/lib/pipeline";
 import { candidateJobUrl, candidateLinkLabel, copyRich, escapeHtml, postingEmail } from "@/lib/posting";
 import { Check, Copy } from "lucide-react";
@@ -62,6 +63,15 @@ function asCount(value: unknown, fallback: number): number {
 }
 
 const SKILL_KEY = "talent-job-must-skills";
+const HIGHLIGHT_KEY = "talent-jobs-highlights";
+const JOBS_KEY = "talent-jobs-screen";
+
+type SavedHighlights = {
+  highlights: Record<string, HighlightPerson[]>;
+  matchRule: MatchRule;
+  rankedSkills: Record<string, string>;
+  skills: Record<string, string>;
+};
 
 function compactSkills(source: Record<string, string>): Record<string, string> {
   const out: Record<string, string> = {};
@@ -158,7 +168,9 @@ export default function JobsPage() {
       setError("Could not load jobs.");
       return;
     }
-    setScreen(await response.json());
+    const data = (await response.json()) as Screen;
+    setScreen(data);
+    writeCache(JOBS_KEY, data);
   }
 
   async function savedRule(): Promise<MatchRule | null> {
@@ -178,11 +190,6 @@ export default function JobsPage() {
     if (generation !== rankGeneration.current) return;
     if (fresh) {
       setMatchRule(fresh);
-      const current = appliedRef.current;
-      if (current && (current.top !== fresh.top || current.minPct !== fresh.minPct)) {
-        setHighlights({});
-        setRankReady(false);
-      }
     }
     try {
       const response = await fetch("/api/admin/jobs/highlights", {
@@ -212,6 +219,12 @@ export default function JobsPage() {
       setAppliedRule(rule);
       setRankedSkills(payload);
       sessionStorage.setItem(SKILL_KEY, JSON.stringify(next));
+      writeCache(HIGHLIGHT_KEY, {
+        highlights: map,
+        matchRule: rule,
+        rankedSkills: payload,
+        skills: next,
+      } satisfies SavedHighlights);
       setRankReady(true);
     } catch {
       if (generation === rankGeneration.current) setRankError("The jobs were not re-ranked.");
@@ -221,6 +234,8 @@ export default function JobsPage() {
   }
 
   useEffect(() => {
+    const savedScreen = readCache<Screen>(JOBS_KEY);
+    if (savedScreen) setScreen(savedScreen);
     load();
     let saved: Record<string, string> = {};
     const raw = sessionStorage.getItem(SKILL_KEY);
@@ -232,7 +247,19 @@ export default function JobsPage() {
         sessionStorage.removeItem(SKILL_KEY);
       }
     }
-    setSkills(saved);
+    const cached = readCache<SavedHighlights>(HIGHLIGHT_KEY);
+    if (cached?.highlights && cached.matchRule) {
+      const cachedSkills = cached.skills && typeof cached.skills === "object" ? cached.skills : saved;
+      setSkills(cachedSkills);
+      setHighlights(cached.highlights);
+      setMatchRule(cached.matchRule);
+      setAppliedRule(cached.matchRule);
+      setRankedSkills(cached.rankedSkills || {});
+      setRankReady(true);
+      saved = cachedSkills;
+    } else {
+      setSkills(saved);
+    }
     void rankWith(saved);
 
     async function onReturn() {
@@ -559,9 +586,9 @@ export default function JobsPage() {
       </div>
       <p className="text-sm text-ink/70">
         {ranking
-          ? `Ranking at ${matchRule.minPct}% or above.`
+          ? `Ranking technical skills at ${matchRule.minPct}% or above.`
           : rankReady
-            ? `Everyone at ${appliedRule?.minPct ?? matchRule.minPct}% or above.`
+            ? `Everyone at ${appliedRule?.minPct ?? matchRule.minPct}% or above on the technical skills.`
             : "Looking through résumés for each open job."}
         {canSettings && (
           <>
@@ -635,7 +662,7 @@ export default function JobsPage() {
             </div>
             <div className={`mt-3 border-t border-line pt-3 ${ranking && rankReady ? "opacity-70" : ""}`}>
               <p className="text-xs font-medium uppercase tracking-wide text-ink/50">
-                {ranking ? `Ranking · ${matchRule.minPct}% or above` : `Matches · ${(appliedRule ?? matchRule).minPct}% or above`}
+                {ranking ? `Technical skills · ${matchRule.minPct}% or above` : `Technical skills · ${(appliedRule ?? matchRule).minPct}% or above`}
               </p>
               {!rankReady ? (
                 <p className="mt-1 text-sm text-ink/60">Looking through résumés…</p>

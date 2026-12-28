@@ -482,7 +482,7 @@ export default function SettingsPage() {
       <section className="panel mt-6 p-5 sm:p-6">
         <h2 className="text-lg font-medium tracking-tight">Job list matches</h2>
         <p className="mt-1 text-sm leading-6 text-ink/60">
-          Each open job lists everyone who covers at least this share of the mandatory lines. The Jobs page picks the new number up the next time it ranks.
+          Each open job lists everyone who covers at least this share of the technical skills named on the posting. Degree, years, and communication lines are not part of that percent. The Jobs page picks the new number up the next time it ranks.
         </p>
         <form onSubmit={saveMatches} className="mt-5 grid gap-4 sm:grid-cols-[8rem_auto] sm:items-end">
           <div>

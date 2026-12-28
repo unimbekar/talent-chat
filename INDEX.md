@@ -38,6 +38,7 @@ This is the map of the Markdown files in this repository. Start with [README.md]
 | [docs/aws-resources.md](docs/aws-resources.md) | Diagram and list of every AWS resource the CloudFormation template creates, plus the containers on the instance. |
 | [docs/aws-flows.md](docs/aws-flows.md) | Diagrams for a visitor question, Google sign-in, and Drive or S3 import on the public AWS site. |
 | [docs/aws-cost.md](docs/aws-cost.md) | Planning figures for the monthly AWS bill, and the load balancer, NAT, and managed database that were left out. |
+| [publish_jobs.md](publish_jobs.md) | How to put `jobs.janus-soft.com` on a public DNS name so the address bar does not show the Spark Tailscale URL. Options, current DNS, and the cutover. |
 | [publish_cloudflare.md](publish_cloudflare.md) | How to publish at `talent.janus-soft.com` with Cloudflare, or on the Spark Tailscale Funnel address. Includes DNS, Tunnel, Access for `/admin`, and the Google Sites button. |
 | [google_deploy.md](google_deploy.md) | Proposed Google Cloud design: Cloud Run, Cloud SQL, Vertex AI, and Shared Drive import. Nothing in this file is built yet. |
 

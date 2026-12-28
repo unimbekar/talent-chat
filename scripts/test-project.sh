@@ -33,7 +33,7 @@ run "Knowledge base" tests/test_knowledge.py
 run "Admin sign-in" tests/test_password.py
 run "Submissions" tests/test_submissions.py
 run "Reports" tests/test_reports.py
-run "Find and match" tests/test_find_candidates.py tests/test_score.py tests/test_labor.py
+run "Find and match" tests/test_find_candidates.py tests/test_score.py tests/test_labor.py tests/test_skill_match.py tests/test_job_highlights.py
 run "Ingest" tests/test_folder_ingest.py tests/test_google_ingest.py tests/test_remote_ingest.py tests/test_files_and_backup.py
 run "Jobs and résumés" tests/test_job_description_save.py tests/test_listing_parser.py tests/test_detail_parser.py tests/test_clearance.py
 run "Recruiter assistant" tests/test_assistant.py

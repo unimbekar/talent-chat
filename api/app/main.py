@@ -88,6 +88,10 @@ def _warm_resume_cache() -> None:
     try:
         for text in session.scalars(select(Candidate.redacted_text)).all():
             resume_facts(text or "")
+        from app.admin.highlights import highlight_open_jobs
+        from app.desk_settings import read_job_match_min_pct
+
+        highlight_open_jobs(session, min_pct=read_job_match_min_pct(session) / 100, skills={})
     finally:
         session.close()
 

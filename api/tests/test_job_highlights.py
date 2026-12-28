@@ -33,6 +33,104 @@ def _reset(db) -> None:
     db.commit()
 
 
+def test_jobs_list_scores_technical_skills_and_ignores_prose(db):
+    _reset(db)
+    person = Candidate(
+        file_sha256=uuid.uuid4().hex,
+        full_name="Nia Shah",
+        email="nia@example.com",
+        status="confirmed",
+        skills=[{"name": "Python"}, {"name": "Kafka"}],
+        titles=[],
+        redacted_text="Python services and Kafka pipelines.",
+    )
+    job = Job(
+        requisition_code="H2002",
+        title="Software Developer",
+        location="Reston, VA",
+        status="open",
+        description_text="Build services.",
+        must_have_skills=["Python", "Kafka"],
+        nice_to_have_skills=[],
+        skill_quotes={
+            "must": [
+                "Advanced proficiency in Python.",
+                "Hands-on experience with Kafka.",
+                "Bachelor's degree and excellent communication.",
+            ],
+            "nice": [],
+        },
+    )
+    db.add_all([person, job])
+    db.commit()
+    client = _client()
+    try:
+        view = client.post("/admin/jobs/highlights", json={"skills": {}}).json()
+        row = next(item for item in view["jobs"] if item["requisition_code"] == "H2002")
+        assert [match["full_name"] for match in row["matches"]] == ["Nia Shah"]
+        assert row["matches"][0]["mandatory_pct"] == 1
+    finally:
+        db.delete(person)
+        db.delete(job)
+        db.commit()
+        _reset(db)
+
+
+def test_uiux_list_does_not_rank_a_resume_without_react_or_design_skills(db):
+    _reset(db)
+    weak = Candidate(
+        file_sha256=uuid.uuid4().hex,
+        full_name="Naveen Meduri",
+        email="naveen@example.com",
+        status="confirmed",
+        skills=[{"name": "JavaScript"}, {"name": "TypeScript"}, {"name": "HTML"}, {"name": "CSS"}, {"name": "Angular"}],
+        titles=[],
+        redacted_text="Web applications using HTML, CSS, JavaScript, TypeScript, and Angular.",
+    )
+    strong = Candidate(
+        file_sha256=uuid.uuid4().hex,
+        full_name="Evan Hardy",
+        email="evan@example.com",
+        status="confirmed",
+        skills=[{"name": "React"}, {"name": "Next.js"}, {"name": "JavaScript"}, {"name": "TypeScript"}, {"name": "HTML"}, {"name": "CSS"}],
+        titles=[],
+        redacted_text="React and Next.js apps. User research, wireframing, UI components, color theory, grid systems, and layouts.",
+    )
+    job = Job(
+        requisition_code="H2001",
+        title="UI/UX Developer",
+        location="Chantilly, VA",
+        status="open",
+        description_text="Design and build the interface.",
+        must_have_skills=["JavaScript"],
+        nice_to_have_skills=[],
+        skill_quotes={
+            "must": [
+                "Front-End Development: Hands-on experience with modern front-end technologies (React, Next.js) and core web languages (JavaScript, TypeScript, HTML, CSS).",
+                "UX/UI Design & Research: Proven track record in user research, translating requirements into functional UI components, and wireframing.",
+                "Visual & Structural Design: Strong command of color theory, grid systems, and crafting scalable, visually appealing layouts.",
+                "Engineering Collaboration: Demonstrated ability to bridge design concepts with technical implementation alongside agile development teams.",
+            ],
+            "nice": [],
+        },
+    )
+    db.add_all([weak, strong, job])
+    db.commit()
+    client = _client()
+    try:
+        view = client.post("/admin/jobs/highlights", json={"skills": {}}).json()
+        row = next(item for item in view["jobs"] if item["requisition_code"] == "H2001")
+        names = [match["full_name"] for match in row["matches"]]
+        assert "Evan Hardy" in names
+        assert "Naveen Meduri" not in names
+    finally:
+        db.delete(weak)
+        db.delete(strong)
+        db.delete(job)
+        db.commit()
+        _reset(db)
+
+
 def test_open_jobs_show_everyone_at_the_saved_bar(db):
     _reset(db)
     lines = ["Java", "Kubernetes", "Terraform", "AWS"]
