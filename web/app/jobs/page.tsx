@@ -12,6 +12,7 @@ import { Welcome } from "@/components/careers/welcome";
 import { BrandMark, useBrand } from "@/components/brand";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { roleStatus } from "@/lib/role-status";
 import { trackVisit } from "@/lib/visit";
 
 export default function ChatPage() {
@@ -308,6 +309,7 @@ export default function ChatPage() {
                           <MapPin className="size-3.5" /> {job.location}
                         </span>
                       )}
+                      <span>{roleStatus(job)}</span>
                     </p>
                     {view === "cards" && job.blurb && <p className="mt-3 line-clamp-3 text-sm leading-6 text-white/65">{job.blurb}</p>}
                   </div>

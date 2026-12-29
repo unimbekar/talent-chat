@@ -2,7 +2,7 @@
 
 import { createContext, type ReactNode, useContext } from "react";
 
-export type Capability = "delete" | "burden" | "settings" | "edit_jobs" | "bulk_ingest" | "knowledge_edit" | "export" | "team" | "visitors" | "chat" | "tags";
+export type Capability = "delete" | "burden" | "settings" | "edit_jobs" | "bulk_ingest" | "knowledge_edit" | "library_edit" | "catalogue" | "export" | "team" | "visitors" | "chat" | "tags";
 export type Role = "admin" | "recruiter";
 
 export type DeskAccount = {
@@ -23,6 +23,8 @@ export const CAPABILITY_LABEL: Record<Capability, string> = {
   edit_jobs: "edit jobs",
   bulk_ingest: "run folder and cloud imports",
   knowledge_edit: "edit company documents",
+  library_edit: "move or replace library files",
+  catalogue: "open the candidate catalogue",
   export: "export reports",
   team: "manage team accounts",
   visitors: "see careers-site visitor numbers",

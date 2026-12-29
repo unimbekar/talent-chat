@@ -10,7 +10,7 @@ import { useCan } from "@/lib/desk";
 import { readCache, writeCache } from "@/lib/page-cache";
 import { outreachBody, outreachSubject } from "@/lib/outreach";
 import { resumeFileUrl } from "@/lib/pipeline";
-import { ComposeEmail, ComposeManagerMail } from "@/components/compose-email";
+import { ComposeEmail, ComposeManagerMail, MAIL_ACTION } from "@/components/compose-email";
 import { CopyJobLink } from "@/components/copy-job-link";
 import { CopyMissingRequirements } from "@/components/copy-missing";
 import { TagChips, TagEditor } from "@/components/tags";
@@ -42,6 +42,8 @@ type MatchRow = {
   clearance_flag: string | null;
   mandatory_pct: number | null;
   mandatory_hit: number;
+  mandatory_partly?: number;
+  desired_partly?: number;
   mandatory_total: number;
   desired_pct: number | null;
   desired_hit: number;
@@ -554,41 +556,44 @@ function MatchCard({
         <div className="flex flex-col items-end gap-2">
           {strong && <span className="rounded-full bg-pine/10 px-2.5 py-1 text-xs font-medium text-pine">Strong match</span>}
           {candidateId && (
-            <div className="flex flex-wrap justify-end gap-3 text-sm">
-              {submission ? (
-                <Link href={`/admin/submissions/${submission.id}`} className="text-pine hover:underline">
-                  {submission.label}
+            <div className="flex flex-col items-end gap-3">
+              <div className="flex flex-wrap justify-end gap-3 text-sm">
+                {submission ? (
+                  <Link href={`/admin/submissions/${submission.id}`} className="text-pine hover:underline">
+                    {submission.label}
+                  </Link>
+                ) : (
+                  <button type="button" className="text-pine hover:underline disabled:opacity-50" disabled={submitting} onClick={onSubmit}>
+                    {submitting ? "Submitting…" : "Submit"}
+                  </button>
+                )}
+                <Link href={`/admin/candidates/${candidateId}`} className="text-pine hover:underline">
+                  Profile
                 </Link>
-              ) : (
-                <button type="button" className="text-pine hover:underline disabled:opacity-50" disabled={submitting} onClick={onSubmit}>
-                  {submitting ? "Submitting…" : "Submit"}
+                <Link href={`/admin/review?job=${row.requisition_code}&candidate=${candidateId}`} className="text-pine hover:underline">
+                  Review
+                </Link>
+                <a href={resumeFileUrl(candidateId)} target="_blank" rel="noopener noreferrer" className="text-pine hover:underline">
+                  Open résumé
+                </a>
+              </div>
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <button
+                  type="button"
+                  className={MAIL_ACTION}
+                  onClick={() => {
+                    setMailSubject(outreachSubject(row));
+                    setMailBody(outreachBody(person, row));
+                    setMailOpen(true);
+                  }}
+                >
+                  Compose Email
                 </button>
-              )}
-              <Link href={`/admin/candidates/${candidateId}`} className="text-pine hover:underline">
-                Profile
-              </Link>
-              <Link href={`/admin/review?job=${row.requisition_code}&candidate=${candidateId}`} className="text-pine hover:underline">
-                Review
-              </Link>
-              <button
-                type="button"
-                className="text-pine hover:underline"
-                onClick={() => {
-                  setMailSubject(outreachSubject(row));
-                  setMailBody(outreachBody(person, row));
-                  setMailOpen(true);
-                }}
-              >
-                Compose Email
-              </button>
-              <ComposeManagerMail
-                className="text-pine hover:underline"
-                person={{ id: candidateId, full_name: candidateName, location: null }}
-                job={row}
-              />
-              <a href={resumeFileUrl(candidateId)} target="_blank" rel="noopener noreferrer" className="text-pine hover:underline">
-                Open résumé
-              </a>
+                <ComposeManagerMail
+                  person={{ id: candidateId, full_name: candidateName, location: null }}
+                  job={row}
+                />
+              </div>
             </div>
           )}
         </div>
@@ -598,6 +603,7 @@ function MatchCard({
           label="Mandatory"
           percent={row.mandatory_pct}
           hit={row.mandatory_hit}
+          partly={row.mandatory_partly}
           total={row.mandatory_total}
           tone={strong ? "pine" : "ink"}
         />
@@ -605,6 +611,7 @@ function MatchCard({
           label="Desired"
           percent={row.desired_pct}
           hit={row.desired_hit}
+          partly={row.desired_partly}
           total={row.desired_total}
           note={row.desired_any ? "At least one desired skill" : ""}
           tone="ink"
@@ -654,6 +661,7 @@ function ScorePane({
   label,
   percent,
   hit,
+  partly = 0,
   total,
   note = "",
   tone,
@@ -661,6 +669,7 @@ function ScorePane({
   label: string;
   percent: number | null;
   hit: number;
+  partly?: number;
   total: number;
   note?: string;
   tone: "pine" | "ink";
@@ -670,7 +679,7 @@ function ScorePane({
       <p className="text-xs font-medium uppercase tracking-wide text-ink/50">{label}</p>
       <p className={`font-serif text-3xl leading-none ${tone === "pine" ? "text-pine" : "text-ink"}`}>{percent == null ? "—" : `${Math.round(percent * 100)}%`}</p>
       <p className="text-xs text-ink/70">
-        {total === 0 ? `No ${label.toLowerCase()} skills on file` : `${hit} of ${total} lines`}
+        {total === 0 ? `No ${label.toLowerCase()} skills on file` : partly ? `${hit} of ${total} covered, ${partly} partly` : `${hit} of ${total} lines`}
         {note ? ` · ${note}` : ""}
       </p>
     </div>

@@ -3,7 +3,7 @@
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Check, Copy, Cpu, Moon, Plus, SunMedium, Trash2, Waves } from "lucide-react";
+import { Check, Copy, Cpu, FolderOpen, Moon, Plus, SunMedium, Table2, Trash2, Waves } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -363,6 +363,44 @@ export default function SettingsPage() {
       <p className="careers-kicker">Desk</p>
       <h1 className="page-title mt-2">Settings</h1>
       <p className="page-lead">Appearance applies at once. The desk runs one chat model. Saving a model switches answers and the assistant to it.</p>
+
+      <section className="panel mt-6 p-5 sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <span className="grid size-10 place-items-center rounded-xl bg-pine/10 text-pine">
+              <FolderOpen className="size-5" />
+            </span>
+            <div>
+              <h2 className="text-lg font-medium tracking-tight">Document library</h2>
+              <p className="mt-1 max-w-xl text-sm leading-6 text-ink/65">
+                Folders and files the desk can download or attach to an email. Recruiters can open the library. Admins can organize and delete.
+              </p>
+            </div>
+          </div>
+          <Button asChild>
+            <Link href="/admin/library">Open library</Link>
+          </Button>
+        </div>
+      </section>
+
+      <section className="panel mt-6 p-5 sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <span className="grid size-10 place-items-center rounded-xl bg-pine/10 text-pine">
+              <Table2 className="size-5" />
+            </span>
+            <div>
+              <h2 className="text-lg font-medium tracking-tight">Candidate catalogue</h2>
+              <p className="mt-1 max-w-xl text-sm leading-6 text-ink/65">
+                An admin spreadsheet of candidates: contact, labor category, clearance, employer, salaries, comments, and any columns you add.
+              </p>
+            </div>
+          </div>
+          <Button asChild>
+            <Link href="/admin/catalogue">Open catalogue</Link>
+          </Button>
+        </div>
+      </section>
 
       {error && (
         <p className="mt-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800" role="alert">

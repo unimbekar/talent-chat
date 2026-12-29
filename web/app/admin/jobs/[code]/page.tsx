@@ -4,15 +4,17 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 
-import { ComposeEmail, ComposeManagerMail } from "@/components/compose-email";
+import { ComposeEmail, ComposeManagerMail, MAIL_ACTION } from "@/components/compose-email";
 import { TagChips, TagEditor, TagSelect, hasTag, useTagCatalog } from "@/components/tags";
 import { JobSubmissions, type SubmissionIndex } from "@/components/job-submissions";
 import { LinkedInSource } from "@/components/linkedin-source";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { BackButton } from "@/components/back-button";
-import { CandidateMailBar, copyText, selectedEmails, shown } from "@/components/candidate-mail";
+import { CandidateMailBar, copyText, listedEmails, selectedEmails, shown } from "@/components/candidate-mail";
 import { Check, Copy, Download } from "lucide-react";
+import { ProposalDeadline } from "@/components/proposal-deadline";
+import { formatDeadline } from "@/lib/role-status";
 import { candidateJobUrl, copyRich, postingBlocks, postingEmail } from "@/lib/posting";
 import { CopyJobLink } from "@/components/copy-job-link";
 import { CopyMissingRequirements } from "@/components/copy-missing";
@@ -34,6 +36,8 @@ type JobCandidate = {
   location: string | null;
   mandatory_pct: number | null;
   mandatory_hit: number;
+  mandatory_partly?: number;
+  desired_partly?: number;
   mandatory_total: number;
   desired_pct: number | null;
   desired_hit: number;
@@ -47,6 +51,7 @@ type JobDetail = {
   requisition_code: string;
   external_req: string | null;
   funding: string | null;
+  proposal_deadline?: string | null;
   title: string | null;
   location: string | null;
   status: string;
@@ -86,8 +91,10 @@ export default function JobDetailPage() {
   const [error, setError] = useState("");
   const [candidates, setCandidates] = useState<JobCandidate[]>([]);
   const [candidatesLoaded, setCandidatesLoaded] = useState(false);
+  const [reading, setReading] = useState(0);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [copiedSel, setCopiedSel] = useState(false);
+  const [copiedAll, setCopiedAll] = useState(false);
   const [copyNote, setCopyNote] = useState("");
   const [closeNote, setCloseNote] = useState("");
   const [closing, setClosing] = useState(false);
@@ -113,10 +120,14 @@ export default function JobDetailPage() {
     }
     const savedJob = readCache<JobDetail>(`talent-job:${code}`);
     if (savedJob) showJob(savedJob);
-    const savedCandidates = readCache<JobCandidate[]>(`talent-job-candidates:${code}`);
+    const fresh = new URLSearchParams(window.location.search).get("fresh") === "1";
+    const savedCandidates = fresh ? null : readCache<JobCandidate[]>(`talent-job-candidates-v3:${code}`);
     if (savedCandidates) {
       setCandidates(savedCandidates);
       setCandidatesLoaded(true);
+    } else if (fresh) {
+      setCandidates([]);
+      setCandidatesLoaded(false);
     }
     fetch(`/api/admin/jobs/${code}`).then(async (response) => {
       if (response.status === 401) {
@@ -129,14 +140,54 @@ export default function JobDetailPage() {
       }
       showJob((await response.json()) as JobDetail);
     });
-    fetch(`/api/admin/jobs/${code}/candidates`).then(async (response) => {
-      if (!response.ok) return;
-      const data = await response.json();
-      setCandidates(data.candidates || []);
-      setCandidatesLoaded(true);
-      writeCache(`talent-job-candidates:${code}`, data.candidates || []);
-    });
+    void findCandidates(fresh);
   }, [code, router]);
+
+  async function findCandidates(fresh = true) {
+    if (fresh) {
+      setCandidatesLoaded(false);
+      setCandidates([]);
+      setReading(0);
+    }
+    const response = await fetch(`/api/admin/jobs/${code}/candidates`, { cache: "no-store" });
+    if (response.status === 401) {
+      router.push("/admin/login");
+      return;
+    }
+    if (!response.ok) return;
+    const data = await response.json();
+    setCandidates(data.candidates || []);
+    setReading(data.reading || 0);
+    setCandidatesLoaded(true);
+    writeCache(`talent-job-candidates-v3:${code}`, data.candidates || []);
+  }
+
+  useEffect(() => {
+    if (!reading) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      fetch(`/api/admin/jobs/${code}/candidates`, { cache: "no-store" })
+        .then(async (response) => {
+          if (cancelled) return;
+          if (!response.ok) {
+            setCandidates((current) => [...current]);
+            return;
+          }
+          const data = await response.json();
+          if (cancelled) return;
+          setCandidates(data.candidates || []);
+          setReading(data.reading || 0);
+          writeCache(`talent-job-candidates-v3:${code}`, data.candidates || []);
+        })
+        .catch(() => {
+          if (!cancelled) setCandidates((current) => [...current]);
+        });
+    }, 10000);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [code, reading, candidates]);
 
   useEffect(() => {
     if (job) writeCache(`talent-job:${code}`, job);
@@ -161,10 +212,21 @@ export default function JobDetailPage() {
   function copySelected() {
     const list = selectedEmails(candidates, selected);
     const missing = candidates.filter((candidate) => selected.has(candidate.id) && !(candidate.email || "").includes("@")).length;
+    setCopiedAll(false);
     setCopyNote(missing ? `${missing} selected ${missing === 1 ? "résumé has" : "résumés have"} no email, so ${missing === 1 ? "it was" : "they were"} left out.` : "");
     if (!list) return;
     copyText(list);
     setCopiedSel(true);
+  }
+
+  function copyAllShown() {
+    const list = listedEmails(shownCandidates);
+    const missing = shownCandidates.filter((candidate) => !(candidate.email || "").includes("@")).length;
+    setCopiedSel(false);
+    setCopyNote(missing ? `${missing} matching ${missing === 1 ? "résumé has" : "résumés have"} no email, so ${missing === 1 ? "it was" : "they were"} left out.` : "");
+    if (!list) return;
+    copyText(list);
+    setCopiedAll(true);
   }
 
   async function deleteJob() {
@@ -412,12 +474,26 @@ export default function JobDetailPage() {
           </p>
           <h1 className="page-title">{job.title}</h1>
           <p className="text-sm text-ink/70">
-            {job.location} · {job.funding === "proposed" ? "Proposed" : "Funded"} · {job.status} · {job.description_source}
+            {job.location} · {job.funding === "proposed" ? "Proposed" : "Funded"}
+            {job.funding === "proposed" && job.proposal_deadline && !canEdit ? ` · due ${formatDeadline(job.proposal_deadline)}` : ""} · {job.status} ·{" "}
+            {job.description_source}
           </p>
+          {job.funding === "proposed" && canEdit && job.status !== "closed" && (
+            <p className="mt-1 text-sm">
+              <ProposalDeadline
+                code={job.requisition_code}
+                value={job.proposal_deadline || null}
+                onSaved={(deadline) => setJob({ ...job, proposal_deadline: deadline })}
+              />
+            </p>
+          )}
           <TagEditor kind="job" id={job.requisition_code} tags={job.tags || []} onChange={(tags) => setJob({ ...job, tags })} />
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button asChild size="sm">
+          <Button type="button" size="sm" onClick={() => void findCandidates(true)}>
+            Find candidates
+          </Button>
+          <Button asChild size="sm" variant="outline">
             <Link href={reviewHref(job.requisition_code)}>Review candidates</Link>
           </Button>
           <CopyJobLink code={job.requisition_code} title={job.title} location={job.location} />
@@ -596,7 +672,7 @@ export default function JobDetailPage() {
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h2 className="font-serif text-xl">Matching candidates</h2>
-            <p className="page-lead">Résumés that cover at least 50% of the mandatory lines. A strong match covers at least 90%.</p>
+            <p className="page-lead">Every résumé with a technical skill match for this job, strongest first. A strong match covers at least 90%.</p>
           </div>
           <TagSelect
             value={candidateTag}
@@ -605,6 +681,15 @@ export default function JobDetailPage() {
             label="Candidate tag"
           />
         </div>
+        {listedEmails(shownCandidates) && (
+          <button
+            type="button"
+            className="mt-3 text-sm text-pine underline"
+            onClick={copyAllShown}
+          >
+            {copiedAll ? "Copied" : "Copy emails"}
+          </button>
+        )}
         <CandidateMailBar
           total={shownCandidates.length}
           selectedCount={selected.size}
@@ -650,16 +735,21 @@ export default function JobDetailPage() {
           )}
         </div>
         <div className="mt-3 flex flex-col gap-2">
-          {!candidatesLoaded && <p className="text-sm text-ink/60">Scoring résumés against this job…</p>}
-          {candidatesLoaded && shownCandidates.length === 0 && (
+          {!candidatesLoaded && <p className="text-sm text-ink/60">Searching every résumé against this job…</p>}
+          {reading > 0 && (
+            <p className="text-sm text-ink/70">
+              The local model is still reading {reading} {reading === 1 ? "résumé" : "résumés"} for this job. Matches appear here as they finish.
+            </p>
+          )}
+          {candidatesLoaded && shownCandidates.length === 0 && !reading && (
             <p className="text-sm text-ink/60">
-              {candidateTag ? "No matching résumé has that tag." : "No résumé covers at least 50% of the mandatory lines."}
+              {candidateTag ? "No matching résumé has that tag." : "No résumé has a technical skill match for this job."}
             </p>
           )}
           {shownCandidates.map((candidate) => {
             const existing = submitted[candidate.id];
             return (
-            <article key={candidate.id} className={`rounded-lg border px-3 py-3 ${candidate.meets_bar ? "border-pine" : "border-line"}`}>
+            <article key={candidate.id} className={`flex flex-col gap-3 rounded-xl border px-4 py-4 ${candidate.meets_bar ? "border-pine" : "border-line"}`}>
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="flex min-w-0 items-start gap-3">
                   <input
@@ -679,60 +769,63 @@ export default function JobDetailPage() {
                     <p className="text-xs text-ink/80">Location: {shown(candidate.location)}</p>
                   </div>
                 </div>
-                <div className="flex flex-wrap justify-end gap-x-3 gap-y-1 text-sm">
-                  {existing ? (
-                    <Link href={`/admin/submissions/${existing.id}`} className="text-pine hover:underline">
-                      {existing.label}
+                <div className="flex min-w-0 flex-1 flex-col items-stretch gap-3 sm:items-end">
+                  <div className="flex flex-wrap justify-end gap-x-3 gap-y-2 text-sm">
+                    {existing ? (
+                      <Link href={`/admin/submissions/${existing.id}`} className="text-pine hover:underline">
+                        {existing.label}
+                      </Link>
+                    ) : (
+                      <button
+                        type="button"
+                        className="text-pine hover:underline disabled:opacity-50"
+                        disabled={submittingId === candidate.id}
+                        onClick={() => submitMatch(candidate.id)}
+                      >
+                        {submittingId === candidate.id ? "Submitting…" : "Submit"}
+                      </button>
+                    )}
+                    <Link href={`/admin/candidates/${candidate.id}`} className="text-pine hover:underline">
+                      Profile
                     </Link>
-                  ) : (
+                    <Link href={`/admin/match?id=${candidate.id}`} className="text-pine hover:underline">
+                      Edit
+                    </Link>
+                    {canDelete && confirmCandidate !== candidate.id && (
+                      <button type="button" className="text-red-700 hover:underline" onClick={() => setConfirmCandidate(candidate.id)}>
+                        Delete
+                      </button>
+                    )}
+                    <Link href={`/admin/review?job=${job.requisition_code}&candidate=${candidate.id}`} className="text-pine hover:underline">
+                      Review
+                    </Link>
+                    <CopyMissingRequirements job={job} candidateId={candidate.id} />
+                    <Link href={`/admin/match?id=${candidate.id}`} className="text-pine hover:underline">
+                      Open résumé
+                    </Link>
+                    {candidate.has_file && (
+                      <a href={resumeFileUrl(candidate.id, true)} className="text-pine hover:underline">
+                        Download
+                      </a>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center justify-end gap-2">
                     <button
                       type="button"
-                      className="text-pine hover:underline disabled:opacity-50"
-                      disabled={submittingId === candidate.id}
-                      onClick={() => submitMatch(candidate.id)}
+                      className={MAIL_ACTION}
+                      onClick={() => {
+                        setComposeId(candidate.id);
+                        setMailSubject(outreachSubject(job));
+                        setMailBody(outreachBody(candidate, job));
+                      }}
                     >
-                      {submittingId === candidate.id ? "Submitting…" : "Submit"}
+                      Compose Email
                     </button>
-                  )}
-                  <Link href={`/admin/candidates/${candidate.id}`} className="text-pine hover:underline">
-                    Profile
-                  </Link>
-                  <Link href={`/admin/match?id=${candidate.id}`} className="text-pine hover:underline">
-                    Edit
-                  </Link>
-                  {canDelete && confirmCandidate !== candidate.id && (
-                    <button type="button" className="text-red-700 hover:underline" onClick={() => setConfirmCandidate(candidate.id)}>
-                      Delete
-                    </button>
-                  )}
-                  <Link href={`/admin/review?job=${job.requisition_code}&candidate=${candidate.id}`} className="text-pine hover:underline">
-                    Review
-                  </Link>
-                  <CopyMissingRequirements job={job} candidateId={candidate.id} />
-                  <button
-                    type="button"
-                    className="text-pine hover:underline"
-                    onClick={() => {
-                      setComposeId(candidate.id);
-                      setMailSubject(outreachSubject(job));
-                      setMailBody(outreachBody(candidate, job));
-                    }}
-                  >
-                    Compose Email
-                  </button>
-                  <ComposeManagerMail
-                    className="text-pine hover:underline"
-                    person={{ id: candidate.id, full_name: candidate.full_name, location: candidate.location }}
-                    job={job}
-                  />
-                  <Link href={`/admin/match?id=${candidate.id}`} className="text-pine hover:underline">
-                    Open résumé
-                  </Link>
-                  {candidate.has_file && (
-                    <a href={resumeFileUrl(candidate.id, true)} className="text-pine hover:underline">
-                      Download
-                    </a>
-                  )}
+                    <ComposeManagerMail
+                      person={{ id: candidate.id, full_name: candidate.full_name, location: candidate.location }}
+                      job={job}
+                    />
+                  </div>
                 </div>
               </div>
               {canDelete && confirmCandidate === candidate.id && (
@@ -747,8 +840,22 @@ export default function JobDetailPage() {
                 </div>
               )}
               <div className="mt-2 grid grid-cols-2 items-stretch gap-2">
-                <CandidateScore label="Mandatory" percent={candidate.mandatory_pct} hit={candidate.mandatory_hit} total={candidate.mandatory_total} strong={candidate.meets_bar} />
-                <CandidateScore label="Desired" percent={candidate.desired_pct} hit={candidate.desired_hit} total={candidate.desired_total} strong={false} />
+                <CandidateScore
+                  label="Mandatory"
+                  percent={candidate.mandatory_pct}
+                  hit={candidate.mandatory_hit}
+                  partly={candidate.mandatory_partly}
+                  total={candidate.mandatory_total}
+                  strong={candidate.meets_bar}
+                />
+                <CandidateScore
+                  label="Desired"
+                  percent={candidate.desired_pct}
+                  hit={candidate.desired_hit}
+                  partly={candidate.desired_partly}
+                  total={candidate.desired_total}
+                  strong={false}
+                />
               </div>
               {composeId === candidate.id && (
                 <ComposeEmail
@@ -799,12 +906,14 @@ function CandidateScore({
   label,
   percent,
   hit,
+  partly = 0,
   total,
   strong,
 }: {
   label: string;
   percent: number | null;
   hit: number;
+  partly?: number;
   total: number;
   strong: boolean;
 }) {
@@ -812,7 +921,7 @@ function CandidateScore({
     <div className="flex h-full min-h-20 flex-col justify-between rounded-lg bg-desk px-3 py-2">
       <p className="text-xs font-medium uppercase tracking-wide text-ink/50">{label}</p>
       <p className={`font-serif text-2xl leading-none ${strong ? "text-pine" : "text-ink"}`}>{percent == null ? "—" : `${Math.round(percent * 100)}%`}</p>
-      <p className="text-xs text-ink/70">{total === 0 ? `No ${label.toLowerCase()} skills` : `${hit} of ${total} lines`}</p>
+      <p className="text-xs text-ink/70">{total === 0 ? `No ${label.toLowerCase()} skills` : partly ? `${hit} of ${total} covered, ${partly} partly` : `${hit} of ${total} lines`}</p>
     </div>
   );
 }

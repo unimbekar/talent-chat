@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
-import { copyText } from "@/components/candidate-mail";
+import { copyText, listedEmails } from "@/components/candidate-mail";
 import { CopyJobLink } from "@/components/copy-job-link";
 import { ComposeMail, ComposeManagerMail } from "@/components/compose-email";
 import { Badge } from "@/components/ui/badge";
@@ -15,13 +15,16 @@ import { useCan } from "@/lib/desk";
 import { readCache, writeCache } from "@/lib/page-cache";
 import { reviewHref } from "@/lib/pipeline";
 import { candidateJobUrl, candidateLinkLabel, copyRich, escapeHtml, postingEmail } from "@/lib/posting";
-import { Check, Copy } from "lucide-react";
+import { Check, Copy, LayoutGrid, List } from "lucide-react";
+import { ProposalDeadline } from "@/components/proposal-deadline";
+import { formatDeadline } from "@/lib/role-status";
 import { Textarea } from "@/components/ui/textarea";
 
 type JobRow = {
   requisition_code: string;
   external_req: string | null;
   funding: string | null;
+  proposal_deadline?: string | null;
   title: string | null;
   location: string | null;
   status: string;
@@ -51,6 +54,7 @@ type Screen = {
 type HighlightPerson = {
   id: string;
   full_name: string | null;
+  email?: string | null;
   mandatory_pct: number;
   tags?: string[];
 };
@@ -63,7 +67,7 @@ function asCount(value: unknown, fallback: number): number {
 }
 
 const SKILL_KEY = "talent-job-must-skills";
-const HIGHLIGHT_KEY = "talent-jobs-highlights";
+const HIGHLIGHT_KEY = "talent-jobs-highlights-v2";
 const JOBS_KEY = "talent-jobs-screen";
 
 type SavedHighlights = {
@@ -130,8 +134,10 @@ export default function JobsPage() {
   const [closeBusy, setCloseBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [listOpen, setListOpen] = useState(false);
+  const [view, setView] = useState<"cards" | "list">("cards");
   const [listCopied, setListCopied] = useState(false);
   const [copiedCode, setCopiedCode] = useState("");
+  const [copiedEmails, setCopiedEmails] = useState("");
   const [highlights, setHighlights] = useState<Record<string, HighlightPerson[]>>({});
   const [matchRule, setMatchRule] = useState<MatchRule>({ top: 3, minPct: 75 });
   const [appliedRule, setAppliedRule] = useState<MatchRule | null>(null);
@@ -140,6 +146,8 @@ export default function JobsPage() {
   const [ranking, setRanking] = useState(false);
   const [rankReady, setRankReady] = useState(false);
   const [rankError, setRankError] = useState("");
+  const [reading, setReading] = useState(0);
+  const [waiting, setWaiting] = useState<Record<string, number>>({});
   const skillsRef = useRef(skills);
   const rankGeneration = useRef(0);
   const appliedRef = useRef<MatchRule | null>(null);
@@ -156,6 +164,13 @@ export default function JobsPage() {
     });
     await copyRich(email.plain, email.html);
     setCopiedCode(job.requisition_code);
+  }
+
+  function copyMatchEmails(code: string) {
+    const list = listedEmails(highlights[code] || []);
+    if (!list) return;
+    copyText(list);
+    setCopiedEmails(code);
   }
 
   async function load() {
@@ -181,10 +196,10 @@ export default function JobsPage() {
     return { top: asCount(data.job_match_top, 3), minPct: asCount(data.job_match_min_pct, 75) };
   }
 
-  async function rankWith(next: Record<string, string>) {
+  async function rankWith(next: Record<string, string>, quiet = false) {
     const payload = compactSkills(next);
     const generation = ++rankGeneration.current;
-    setRanking(true);
+    if (!quiet) setRanking(true);
     setRankError("");
     const fresh = await savedRule().catch(() => null);
     if (generation !== rankGeneration.current) return;
@@ -210,15 +225,19 @@ export default function JobsPage() {
         return;
       }
       const map: Record<string, HighlightPerson[]> = {};
+      const queued: Record<string, number> = {};
       for (const row of data.jobs || []) {
         map[row.requisition_code] = row.matches || [];
+        queued[row.requisition_code] = asCount(row.waiting, 0);
       }
+      setWaiting(queued);
+      setReading(asCount(data.reading, 0));
       const rule = { top: asCount(data.top, fresh?.top ?? 3), minPct: asCount(data.min_pct, fresh?.minPct ?? 75) };
       setHighlights(map);
       setMatchRule(rule);
       setAppliedRule(rule);
       setRankedSkills(payload);
-      sessionStorage.setItem(SKILL_KEY, JSON.stringify(next));
+      if (!quiet) sessionStorage.setItem(SKILL_KEY, JSON.stringify(next));
       writeCache(HIGHLIGHT_KEY, {
         highlights: map,
         matchRule: rule,
@@ -236,6 +255,8 @@ export default function JobsPage() {
   useEffect(() => {
     const savedScreen = readCache<Screen>(JOBS_KEY);
     if (savedScreen) setScreen(savedScreen);
+    const savedView = sessionStorage.getItem("admin-jobs-view");
+    if (savedView === "list" || savedView === "cards") setView(savedView);
     load();
     let saved: Record<string, string> = {};
     const raw = sessionStorage.getItem(SKILL_KEY);
@@ -260,7 +281,7 @@ export default function JobsPage() {
     } else {
       setSkills(saved);
     }
-    void rankWith(saved);
+    if (savedView !== "list") void rankWith(saved);
 
     async function onReturn() {
       if (document.visibilityState !== "visible") return;
@@ -277,6 +298,12 @@ export default function JobsPage() {
       window.removeEventListener("focus", onReturn);
     };
   }, []);
+
+  useEffect(() => {
+    if (!reading || ranking) return;
+    const timer = window.setTimeout(() => void rankWith(rankedSkills, true), 15000);
+    return () => window.clearTimeout(timer);
+  }, [reading, ranking, highlights]);
 
   async function recrawl() {
     setBusy(true);
@@ -580,10 +607,39 @@ export default function JobsPage() {
           className="field min-w-0 flex-1"
         />
         <TagSelect value={tag} options={[...catalog, ...(screen?.jobs || []).flatMap((job) => job.tags || [])]} onChange={setTag} label="Prime or tag" />
-        <Button type="button" variant={skillsDirty ? "default" : "outline"} disabled={ranking} onClick={() => void rankWith(skillsRef.current)}>
-          {ranking ? "Ranking…" : "Re-rank all jobs"}
-        </Button>
+        <div className="flex rounded-xl border border-line p-0.5" role="group" aria-label="Job layout">
+          <button
+            type="button"
+            aria-pressed={view === "cards"}
+            onClick={() => {
+              setView("cards");
+              sessionStorage.setItem("admin-jobs-view", "cards");
+              if (!rankReady) void rankWith(skillsRef.current);
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm ${view === "cards" ? "bg-desk text-ink" : "text-ink/55 hover:text-ink"}`}
+          >
+            <LayoutGrid className="size-4" /> Detailed
+          </button>
+          <button
+            type="button"
+            aria-pressed={view === "list"}
+            onClick={() => {
+              setView("list");
+              sessionStorage.setItem("admin-jobs-view", "list");
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm ${view === "list" ? "bg-desk text-ink" : "text-ink/55 hover:text-ink"}`}
+          >
+            <List className="size-4" /> List
+          </button>
+        </div>
+        {view === "cards" && (
+          <Button type="button" variant={skillsDirty ? "default" : "outline"} disabled={ranking} onClick={() => void rankWith(skillsRef.current)}>
+            {ranking ? "Ranking…" : "Re-rank all jobs"}
+          </Button>
+        )}
       </div>
+      {view === "cards" && (
+      <>
       <p className="text-sm text-ink/70">
         {ranking
           ? `Ranking technical skills at ${matchRule.minPct}% or above.`
@@ -601,6 +657,57 @@ export default function JobsPage() {
         )}
       </p>
       {rankError && <p className="text-sm text-red-700">{rankError}</p>}
+      {reading > 0 && (
+        <p className="text-sm text-ink/70">
+          The local model is still reading {reading} résumé {reading === 1 ? "match" : "matches"}. New matches appear here as they finish.
+        </p>
+      )}
+      </>
+      )}
+      {view === "list" ? (
+        <div className="overflow-hidden panel">
+          <table className="min-w-full text-left text-sm">
+            <thead className="bg-desk/70 text-xs uppercase tracking-wide text-ink/55">
+              <tr>
+                <th className="px-3 py-2 font-medium">Code</th>
+                <th className="px-3 py-2 font-medium">Title</th>
+                <th className="px-3 py-2 font-medium">Location</th>
+                <th className="px-3 py-2 font-medium">Funding</th>
+                <th className="px-3 py-2 font-medium"> </th>
+              </tr>
+            </thead>
+            <tbody>
+              {openJobs.map((job) => (
+                <tr key={job.requisition_code} className="border-t border-line">
+                  <td className="px-3 py-2 font-mono">
+                    <Link href={`/admin/jobs/${job.requisition_code}#details`} className="text-pine underline">
+                      {job.requisition_code}
+                    </Link>
+                  </td>
+                  <td className="px-3 py-2">
+                    <Link href={`/admin/jobs/${job.requisition_code}#details`} className="hover:underline">
+                      {job.title || "Untitled job"}
+                    </Link>
+                  </td>
+                  <td className="px-3 py-2 text-ink/70">{job.location}</td>
+                  <td className="px-3 py-2 text-ink/70">{fundingLabel(job)}</td>
+                  <td className="px-3 py-2">
+                    <div className="flex flex-wrap justify-end gap-3">
+                      <Link href={`/admin/jobs/${job.requisition_code}?fresh=1#candidates`} className="font-medium text-pine underline">
+                        Find candidates
+                      </Link>
+                      <Link href={`/admin/jobs/${job.requisition_code}#details`} className="text-pine underline">
+                        Details
+                      </Link>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {openJobs.length === 0 && <p className="px-3 py-6 text-sm text-ink/70">No open jobs match that filter.</p>}
+        </div>
+      ) : (
       <ul className="flex flex-col gap-3">
         {openJobs.map((job) => (
           <li key={job.requisition_code} className="panel p-4">
@@ -612,6 +719,27 @@ export default function JobsPage() {
                   </Link>
                   {job.external_req && <span className="font-mono text-sm text-ink">({job.external_req})</span>}
                   <span className="text-xs text-ink/60">{fundingLabel(job)}</span>
+                  {job.funding === "proposed" && canEdit && job.status !== "closed" ? (
+                    <ProposalDeadline
+                      code={job.requisition_code}
+                      value={job.proposal_deadline || null}
+                      onSaved={(deadline) =>
+                        setScreen((current) =>
+                          current
+                            ? {
+                                ...current,
+                                jobs: current.jobs.map((row) =>
+                                  row.requisition_code === job.requisition_code ? { ...row, proposal_deadline: deadline } : row,
+                                ),
+                              }
+                            : current,
+                        )
+                      }
+                    />
+                  ) : (
+                    job.funding === "proposed" &&
+                    job.proposal_deadline && <span className="text-xs text-ink/60">Due {formatDeadline(job.proposal_deadline)}</span>
+                  )}
                   {job.needs_review && <Badge>Needs review</Badge>}
                 </div>
                 <Link href={`/admin/jobs/${job.requisition_code}#details`} className="mt-0.5 block font-serif text-lg leading-snug hover:underline">
@@ -651,8 +779,8 @@ export default function JobsPage() {
               <Link href={reviewHref(job.requisition_code)} className="text-pine underline">
                 Review candidates
               </Link>
-              <Link href={`/admin/jobs/${job.requisition_code}#candidates`} className="text-pine underline">
-                Candidates
+              <Link href={`/admin/jobs/${job.requisition_code}?fresh=1#candidates`} className="text-pine underline">
+                Find candidates
               </Link>
               {job.source_url && (
                 <a href={job.source_url} target="_blank" rel="noopener noreferrer" className="text-pine underline">
@@ -668,41 +796,57 @@ export default function JobsPage() {
                 <p className="mt-1 text-sm text-ink/60">Looking through résumés…</p>
               ) : (highlights[job.requisition_code] || []).length === 0 ? (
                 <p className="mt-1 text-sm text-ink/60">
-                  {rankedSkills[job.requisition_code]
-                    ? `No one at ${(appliedRule ?? matchRule).minPct}% or above who has ${rankedSkills[job.requisition_code]}.`
-                    : `No one at ${(appliedRule ?? matchRule).minPct}% or above.`}
+                  {waiting[job.requisition_code]
+                    ? `Still reading ${waiting[job.requisition_code]} possible ${waiting[job.requisition_code] === 1 ? "match" : "matches"}.`
+                    : rankedSkills[job.requisition_code]
+                      ? `No one at ${(appliedRule ?? matchRule).minPct}% or above who has ${rankedSkills[job.requisition_code]}.`
+                      : `No one at ${(appliedRule ?? matchRule).minPct}% or above.`}
                 </p>
               ) : (
-                <ul className="mt-2 flex flex-wrap items-center gap-2">
-                  {(highlights[job.requisition_code] || []).map((person) => (
-                    <li key={person.id} className="contents">
-                      <Link
-                        href={reviewHref(job.requisition_code, person.id)}
-                        className="inline-flex max-w-full items-center gap-2 rounded-full border border-line bg-desk px-3 py-1 text-sm hover:border-pine"
-                      >
-                        <span className="truncate">{person.full_name || "Unnamed résumé"}</span>
-                        <TagChips tags={person.tags} />
-                        <span className="font-medium text-pine">{Math.round(person.mandatory_pct * 100)}%</span>
-                      </Link>
-                      <ComposeMail
-                        className="text-sm text-pine hover:underline"
-                        person={{
-                          id: person.id,
-                          full_name: person.full_name,
-                          mandatory_pct: person.mandatory_pct,
-                          meets_bar: false,
-                        }}
-                        job={{ requisition_code: job.requisition_code, title: job.title, location: job.location }}
-                        paragraphs={job.posting_paragraphs}
-                      />
-                      <ComposeManagerMail
-                        className="text-sm text-pine hover:underline"
-                        person={{ id: person.id, full_name: person.full_name }}
-                        job={{ requisition_code: job.requisition_code, title: job.title, location: job.location }}
-                      />
-                    </li>
-                  ))}
-                </ul>
+                <>
+                  {listedEmails(highlights[job.requisition_code] || []) && (
+                    <button
+                      type="button"
+                      className="mt-2 text-sm text-pine underline"
+                      aria-label={`Copy emails for matching candidates on ${job.requisition_code}`}
+                      onClick={() => copyMatchEmails(job.requisition_code)}
+                    >
+                      {copiedEmails === job.requisition_code ? "Copied" : "Copy emails"}
+                    </button>
+                  )}
+                  <ul className="mt-3 flex flex-col gap-3">
+                    {(highlights[job.requisition_code] || []).map((person) => (
+                      <li key={person.id} className="flex flex-col gap-3 rounded-xl border border-line bg-desk/40 px-4 py-3.5">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <Link
+                            href={reviewHref(job.requisition_code, person.id)}
+                            className="inline-flex max-w-full items-center gap-2 rounded-full border border-line bg-card px-3 py-1.5 text-sm hover:border-pine"
+                          >
+                            <span className="truncate">{person.full_name || "Unnamed résumé"}</span>
+                            <TagChips tags={person.tags} />
+                            <span className="font-medium text-pine">{Math.round(person.mandatory_pct * 100)}%</span>
+                          </Link>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <ComposeMail
+                              person={{
+                                id: person.id,
+                                full_name: person.full_name,
+                                mandatory_pct: person.mandatory_pct,
+                                meets_bar: false,
+                              }}
+                              job={{ requisition_code: job.requisition_code, title: job.title, location: job.location }}
+                              paragraphs={job.posting_paragraphs}
+                            />
+                            <ComposeManagerMail
+                              person={{ id: person.id, full_name: person.full_name }}
+                              job={{ requisition_code: job.requisition_code, title: job.title, location: job.location }}
+                            />
+                          </div>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </>
               )}
               <label className="mt-3 flex items-center gap-2 text-sm">
                 <span className="shrink-0 text-ink/70">Must have</span>
@@ -724,7 +868,8 @@ export default function JobsPage() {
           </li>
         ))}
       </ul>
-      {skillsDirty && (
+      )}
+      {view === "cards" && skillsDirty && (
         <div className="fixed inset-x-3 bottom-20 z-30 flex items-center justify-between gap-3 rounded-xl border border-line bg-card px-3 py-2 shadow-lg lg:bottom-4">
           <p className="text-sm">Must-have skills changed.</p>
           <Button type="button" disabled={ranking} onClick={() => void rankWith(skillsRef.current)}>

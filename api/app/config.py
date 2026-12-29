@@ -47,6 +47,8 @@ class Settings(BaseSettings):
     crawl_interval_hours: float = 6
     crawl_on_start: bool = False
     warm_resume_cache: bool = True
+    # The local model reads each plausible résumé against each open job in the background.
+    match_judge: bool = True
     crawl_request_delay_seconds: float = 1.0
     public_frame_ancestor: str = ""
     trusted_proxy_header: str = ""

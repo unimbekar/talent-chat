@@ -20,6 +20,11 @@ import {
   type SkillFit,
 } from "@/lib/outreach";
 import { CopyMissingRequirements, type RequirementGaps } from "@/components/copy-missing";
+import { LibraryPicker } from "@/components/library-picker";
+import { attachmentNote, type LibraryDocument } from "@/lib/library";
+
+export const MAIL_ACTION =
+  "inline-flex min-h-9 shrink-0 items-center justify-center rounded-full border border-pine/25 bg-card px-3.5 py-1.5 text-sm font-medium text-pine shadow-sm hover:border-pine hover:bg-desk disabled:opacity-50";
 
 export function ComposeEmail({
   subject,
@@ -59,6 +64,8 @@ export function ComposeEmail({
   const root = useRef<HTMLDivElement>(null);
   const [copied, setCopied] = useState<"email" | "subject" | "details" | "address" | "">("");
   const [address, setAddress] = useState((toEmail || "").trim());
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [attached, setAttached] = useState<LibraryDocument[]>([]);
   const mailHref = `mailto:${address.includes("@") ? encodeURIComponent(address) : ""}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 
   useEffect(() => {
@@ -93,44 +100,69 @@ export function ComposeEmail({
   }
 
   return (
-    <div ref={root} className="mt-3 scroll-mt-20 rounded-lg border border-line bg-card p-3">
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="font-serif text-base">{heading}</h3>
-        <button type="button" className="text-xs text-pine underline" onClick={onClose}>
+    <div ref={root} className="mt-4 scroll-mt-20 rounded-xl border border-line bg-card p-4 shadow-sm sm:p-5">
+      <div className="flex items-start justify-between gap-3">
+        <h3 className="font-serif text-lg">{heading}</h3>
+        <button type="button" className="rounded-full px-2 py-1 text-sm text-pine hover:bg-desk" onClick={onClose}>
           Close
         </button>
       </div>
       {toEditable ? (
-        <label className="mt-2 block text-sm">
+        <label className="mt-4 block text-sm">
           To
           <Input
-            className="mt-1"
+            className="mt-1.5"
             value={address}
             placeholder={toPlaceholder || "name@company.com"}
             onChange={(event) => setAddress(event.target.value)}
           />
         </label>
       ) : (
-        address.includes("@") && <p className="mt-1 truncate text-sm">To: {address}</p>
+        address.includes("@") && <p className="mt-3 truncate text-sm text-ink/80">To: {address}</p>
       )}
-      <label className="mt-2 block text-sm">
+      <label className="mt-4 block text-sm">
         Subject
-        <Textarea className="mt-1 min-h-0 text-sm leading-5" rows={2} value={subject} onChange={(event) => onSubject(event.target.value)} />
+        <Textarea className="mt-1.5 min-h-0 text-sm leading-6" rows={2} value={subject} onChange={(event) => onSubject(event.target.value)} />
       </label>
-      <label className="mt-2 block text-sm">
+      <label className="mt-4 block text-sm">
         Message
-        <Textarea className="mt-1 max-h-[38vh] min-h-0 text-sm leading-5" rows={8} value={body} onChange={(event) => onBody(event.target.value)} />
+        <Textarea className="mt-1.5 max-h-[46vh] min-h-[12rem] text-sm leading-6" rows={10} value={body} onChange={(event) => onBody(event.target.value)} />
       </label>
-      <div className="sticky bottom-2 z-10 mt-2 grid grid-cols-2 gap-2 rounded-lg border border-line bg-card p-2 shadow-sm">
-        <Button asChild size="sm" className="col-span-2 h-11">
+      <div className="mt-3 rounded-xl border border-line bg-desk/40 px-3 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm font-medium">Library attachments</p>
+          <Button type="button" variant="outline" size="sm" onClick={() => setLibraryOpen(true)}>
+            Attach from library
+          </Button>
+        </div>
+        {attached.length === 0 ? (
+          <p className="mt-2 text-xs leading-5 text-ink/55">Choose a benefits guide or another library file. The files download so you can attach them in the mail app.</p>
+        ) : (
+          <ul className="mt-2 space-y-1 text-sm text-ink/75">
+            {attached.map((document) => (
+              <li key={document.id}>{document.filename}</li>
+            ))}
+          </ul>
+        )}
+      </div>
+      <LibraryPicker
+        open={libraryOpen}
+        onClose={() => setLibraryOpen(false)}
+        onAttach={(documents) => {
+          setAttached(documents);
+          const note = attachmentNote(documents);
+          if (note && !body.includes(note)) onBody(`${body.trim()}\n\n${note}`);
+        }}
+      />
+      <div className="sticky bottom-2 z-10 mt-4 grid grid-cols-1 gap-2 rounded-xl border border-line bg-card p-3 shadow-sm sm:grid-cols-2">
+        <Button asChild className="h-11 sm:col-span-2">
           <a href={mailHref}>Open in mail</a>
         </Button>
-        <Button type="button" size="sm" className="h-11 whitespace-normal" onClick={() => void copyEmail()}>
+        <Button type="button" className="h-11 whitespace-normal" onClick={() => void copyEmail()}>
           {copied === "email" ? "Copied" : "Copy email"}
         </Button>
         <Button
           type="button"
-          size="sm"
           variant="outline"
           className="h-11 whitespace-normal"
           onClick={() => {
@@ -141,7 +173,7 @@ export function ComposeEmail({
           {copied === "subject" ? "Copied" : "Copy subject"}
         </Button>
         {showJobDetails && (
-          <Button type="button" size="sm" variant="outline" className="h-11 whitespace-normal" onClick={() => void copyJobDetails()}>
+          <Button type="button" variant="outline" className="h-11 whitespace-normal" onClick={() => void copyJobDetails()}>
             {copied === "details" ? "Copied" : "Copy job details"}
           </Button>
         )}
@@ -150,7 +182,6 @@ export function ComposeEmail({
         )}
         <Button
           type="button"
-          size="sm"
           variant="outline"
           className="h-11 whitespace-normal"
           disabled={!address.includes("@")}
@@ -161,7 +192,7 @@ export function ComposeEmail({
         >
           {copied === "address" ? "Copied" : "Copy address"}
         </Button>
-        <Button type="button" size="sm" variant="outline" className="col-span-2 h-11" onClick={onRestore}>
+        <Button type="button" variant="outline" className="h-11 sm:col-span-2" onClick={onRestore}>
           Restore template
         </Button>
       </div>
@@ -181,7 +212,6 @@ export function ComposeMail({
   job,
   paragraphs,
   gaps,
-  className = "font-medium text-pine hover:underline",
 }: {
   person: MailPerson;
   job: OutreachJob;
@@ -189,8 +219,10 @@ export function ComposeMail({
   gaps?: RequirementGaps;
   className?: string;
 }) {
+  const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [host, setHost] = useState<HTMLElement | null>(null);
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
   const [draft, setDraft] = useState<{
@@ -205,6 +237,8 @@ export function ComposeMail({
       setOpen(false);
       return;
     }
+    const node = anchor.current?.closest("article, li, section");
+    setHost(node instanceof HTMLElement ? node : null);
     if (draft) {
       setOpen(true);
       return;
@@ -272,32 +306,35 @@ export function ComposeMail({
     setOpen(true);
   }
 
+  const panel =
+    open && draft ? (
+      <div className="mt-3 w-full min-w-full basis-full">
+        <ComposeEmail
+          subject={subject}
+          body={body}
+          toEmail={draft.email}
+          job={draft.job}
+          paragraphs={draft.paragraphs}
+          candidateId={person.id}
+          gaps={gaps}
+          onSubject={setSubject}
+          onBody={setBody}
+          onRestore={() => {
+            setSubject(outreachSubject(draft.job));
+            setBody(outreachBody(draft.person, draft.job));
+          }}
+          onClose={() => setOpen(false)}
+        />
+      </div>
+    ) : null;
+
   return (
-    <div className="contents">
-      <button type="button" className={className} disabled={busy} aria-expanded={open} onClick={() => void toggle()}>
+    <>
+      <button ref={anchor} type="button" className={MAIL_ACTION} disabled={busy} aria-expanded={open} onClick={() => void toggle()}>
         {busy ? "Opening…" : "Compose Email"}
       </button>
-      {open && draft && (
-        <div className="w-full min-w-full basis-full">
-          <ComposeEmail
-            subject={subject}
-            body={body}
-            toEmail={draft.email}
-            job={draft.job}
-            paragraphs={draft.paragraphs}
-            candidateId={person.id}
-            gaps={gaps}
-            onSubject={setSubject}
-            onBody={setBody}
-            onRestore={() => {
-              setSubject(outreachSubject(draft.job));
-              setBody(outreachBody(draft.person, draft.job));
-            }}
-            onClose={() => setOpen(false)}
-          />
-        </div>
-      )}
-    </div>
+      {panel && host ? createPortal(panel, host) : panel}
+    </>
   );
 }
 
@@ -322,7 +359,6 @@ export function ComposeManagerMail({
   person,
   job,
   fit,
-  className = "font-medium text-pine hover:underline",
 }: {
   person: { id?: string; full_name: string | null; location?: string | null };
   job: OutreachJob;
@@ -419,7 +455,7 @@ export function ComposeManagerMail({
 
   return (
     <>
-      <button ref={anchor} type="button" className={className} disabled={busy} aria-expanded={open} onClick={() => void toggle()}>
+      <button ref={anchor} type="button" className={MAIL_ACTION} disabled={busy} aria-expanded={open} onClick={() => void toggle()}>
         {busy ? "Opening…" : "Email hiring manager"}
       </button>
       {panel && host ? createPortal(panel, host) : panel}

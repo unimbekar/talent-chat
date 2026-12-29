@@ -5,11 +5,14 @@ import { Check, ChevronDown, FileUp, Info, RefreshCw, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { roleStatus } from "@/lib/role-status";
 
 export type OpenRole = {
   requisition_code: string;
   title: string | null;
   location: string | null;
+  funding?: string | null;
+  proposal_deadline?: string | null;
   blurb?: string;
 };
 
@@ -341,6 +344,7 @@ export function ApplyDialog({ job, onClose }: { job: OpenRole; onClose: () => vo
             <p className="desk-faint text-sm">
               <span className="careers-code font-mono">{job.requisition_code}</span>
               {job.location ? ` · ${job.location}` : ""}
+              {` · ${roleStatus(job)}`}
             </p>
           </div>
           <button ref={closeButton} type="button" onClick={onClose} className="desk-faint desk-hover rounded-lg p-1" aria-label="Close">

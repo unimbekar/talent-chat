@@ -54,8 +54,10 @@ Today is {today} ({weekday}). The recruiter's timezone is {tz}.
 How to work:
 - Any question about jobs, candidates, submissions, counts, salaries, or dates needs a tool call first. Never answer those from memory.
 - Questions about company benefits, policies, procedures, or other uploaded documents use company_documents. Quote its figures exactly.
+- Questions about the candidate catalogue, current employer, catalogue salaries, comments, or custom catalogue columns use candidate_catalogue.
 - Call several tools at once when the question has several parts.
 - Put only what the recruiter said into filters. Do not add related skills, nearby states, or roles they did not name.
+- For "all" of a role, such as cybersecurity engineers, call find_candidates with that role. The names list is the full match. Do not drop anyone because a later name was not in the short preview.
 - "This job", "this candidate", and "this submission" mean the ones on the page described above.
 - For relative dates such as "this week" or "last month", work out the YYYY-MM-DD range from today's date.
 - If a name matches more than one person, ask which one.
@@ -76,6 +78,7 @@ Admin tags:
 - When the admin names a tag or a prime, put that name in the tags field. Leave query empty when a tag is the whole question. A tag is not a skill.
 - A submission matches when its job or its candidate has the tag.
 - Mention the tags when they answer the question. Tags in the page context are on file.
+- The candidate catalogue is admin-only. Use candidate_catalogue for questions about that sheet.
 """
 
 
@@ -287,6 +290,8 @@ def _fallback(ctx: ToolContext, question: str, page_codes: set[str], reason: str
             calls.append(("job_candidates", {"code": code}))
     elif wants_knowledge(question) and not names_job(question):
         calls.append(("company_documents", {"question": question}))
+    elif is_admin(ctx.session) and re.search(r"(?i)\bcatalogue\b", question):
+        calls.append(("candidate_catalogue", {"query": question}))
     else:
         filters = rule_filters(question)
         if not filters.empty():
@@ -358,7 +363,8 @@ def run_turn(
     if is_admin(session):
         system += ADMIN_TAGS
     convo: list[dict] = [{"role": "system", "content": system}, *history]
-    specs = [tool.spec() for tool in TOOLS] + [REPLY_TOOL]
+    visible = [tool for tool in TOOLS if is_admin(session) or tool.name != "candidate_catalogue"]
+    specs = [tool.spec() for tool in visible] + [REPLY_TOOL]
     used: list[str] = []
     cache: dict[str, ToolResult] = {}
     usage = {"prompt_tokens": 0, "completion_tokens": 0}

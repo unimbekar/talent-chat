@@ -34,4 +34,6 @@ def test_cyber_resume_is_not_a_data_scientist_match():
 def test_question_finds_tester_and_cyber_categories():
     assert categories_for_question("Show me all Software Testers.") == ["Software Tester"]
     assert categories_for_question("Find all Cybersecurity Engineers.") == ["CyberSecurity Engineer"]
+    assert categories_for_question("show all cybersecurity engineers") == ["CyberSecurity Engineer"]
+    assert categories_for_question("cyber security engineer") == ["CyberSecurity Engineer"]
     assert "AI Engineer" in categories_for_question("Show me candidates with Machine Learning experience.")

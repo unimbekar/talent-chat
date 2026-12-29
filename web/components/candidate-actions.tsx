@@ -48,7 +48,7 @@ export function CandidateActions({ id, job }: { id: string; job?: string }) {
   }
 
   return (
-    <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
+    <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px]">
       <Link href={reviewHref(job, id)} className="font-medium text-pine hover:underline">
         Review
       </Link>

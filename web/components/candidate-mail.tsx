@@ -19,17 +19,20 @@ export function copyText(value: string) {
   }
 }
 
-export function selectedEmails(people: MailPerson[], selected: Set<string>): string {
+export function listedEmails(people: { email?: string | null }[]): string {
   const seen = new Set<string>();
   const emails: string[] = [];
   for (const person of people) {
-    if (!selected.has(person.id)) continue;
     const email = (person.email || "").trim().toLowerCase();
     if (!email.includes("@") || seen.has(email)) continue;
     seen.add(email);
     emails.push(email);
   }
   return emails.join(", ");
+}
+
+export function selectedEmails(people: MailPerson[], selected: Set<string>): string {
+  return listedEmails(people.filter((person) => selected.has(person.id)));
 }
 
 export function shown(value: string | null | undefined): string {

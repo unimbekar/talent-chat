@@ -1,13 +1,10 @@
-"""Technical-skill match for the jobs admin list.
+"""Technical skills read from postings and résumés.
 
 Only tools and languages named on the posting count. A degree, a year count,
 or a communication line does not raise or lower the percent. A skill counts
 when the résumé skill list or the résumé text names it, including a narrower
 tool that implies the required one: React satisfies JavaScript, and EKS
 satisfies Kubernetes. The reverse does not hold.
-
-Each mandatory technical line counts equally. A long tool list on one line
-does not outweigh a missed requirement on another line.
 """
 
 from __future__ import annotations
@@ -24,11 +21,9 @@ _PARENTS = {
     "node.js": "javascript",
     "next.js": "javascript",
     "angular": "javascript",
-    "angularjs": "javascript",
     "jquery": "javascript",
     "pyspark": "python",
     "spring": "java",
-    "spring boot": "java",
     "hibernate": "java",
     "maven": "java",
     "ec2": "aws",
@@ -48,6 +43,9 @@ _PARENTS = {
     "gitlab": "git",
     "kibana": "elasticsearch",
     "logstash": "elasticsearch",
+    "opensearch": "elasticsearch",
+    "spring boot": "spring",
+    "angularjs": "angular",
 }
 
 _EKS_ALSO = "kubernetes"
@@ -57,10 +55,10 @@ _ALIAS_TO_DISPLAY.update({display.lower(): display for _, display in TOOL_CATALO
 
 # Technical practices named on postings. These are skills, not degrees or communication.
 _PRACTICES: list[tuple[str, tuple[str, ...]]] = [
-    ("User Research", (r"user research", r"ux research", r"usability study")),
+    ("User Research", (r"user research", r"ux research", r"usability stud(?:y|ies)", r"user interviews?", r"user personas?")),
     ("Wireframing", (r"wirefram(?:e|es|ing)?", r"mock-?ups?")),
     ("UI Components", (r"ui components?", r"functional ui", r"custom components", r"reusable components")),
-    ("Color Theory", (r"color theory",)),
+    ("Color Theory", (r"color theory", r"colou?r (?:palettes?|schemes?)")),
     ("Grid Systems", (r"grid systems?", r"css grid")),
     ("Layout Design", (r"layout design", r"visually appealing layouts", r"responsive(?:/|\s+)?(?:mobile-first\s+)?design", r"\blayouts\b", r"user interfaces?")),
     ("Usability Testing", (r"usability testing",)),
@@ -79,7 +77,7 @@ _PRACTICES: list[tuple[str, tuple[str, ...]]] = [
     ("Technical Writing", (r"technical writing",)),
     ("Web Design", (r"web design", r"website design", r"design.{0,40}websites?", r"develop.{0,40}websites?")),
     ("Security Hardening", (r"security hardening", r"website vulnerabilities", r"hardening", r"\bowasp\b", r"vulnerability scanning", r"secure coding")),
-    ("Cryptography", (r"cryptography", r"encryption algorithms")),
+    ("Cryptography", (r"cryptograph\w*", r"encryption algorithms?", r"\baes\b", r"\brsa\b")),
     ("Data Modeling", (r"data modell?ing",)),
     ("Ontology", (r"ontolog(?:y|ies)",)),
     ("SPL", (r"\bspl\b",)),
@@ -88,22 +86,25 @@ _PRACTICES: list[tuple[str, tuple[str, ...]]] = [
     ("Systems Engineering", (r"systems engineering",)),
     ("Software Testing", (r"software testing", r"unit tests?", r"integration testing", r"(?<!usability )\btesting\b")),
     ("DevOps", (r"\bdevops\b", r"devsecops")),
-    ("Automated Testing", (r"automated testing", r"testing tools", r"test automation", r"\bselenium\b", r"\btestng\b", r"\bjunit\b", r"\bpytest\b", r"\bcypress\b")),
-    ("Application Security", (r"application security", r"security compliance", r"appsec", r"\bstig\b", r"\brmf\b", r"fedramp", r"security accreditation")),
-    ("Data Governance", (r"data governance", r"validation frameworks")),
-    ("Monitoring", (r"\bmonitoring\b", r"pipeline visibility")),
-    ("System Design", (r"system design", r"fault-tolerant", r"high-concurrency")),
+    ("Automated Testing", (r"automated test\w*", r"testing tools", r"test automation", r"automation testing", r"\bselenium\b", r"\btestng\b", r"\bjunit\b", r"\bpytest\b", r"\bcypress\b", r"\bjest\b", r"\bplaywright\b", r"\bcucumber\b")),
+    ("Application Security", (r"application security", r"security compliance", r"appsec", r"\bstigs?\b", r"\brmf\b", r"fedramp", r"security accreditation", r"\bowasp\b", r"secure coding", r"nist 800", r"\bacas\b", r"\bnessus\b", r"fortify", r"\bsast\b", r"\bdast\b")),
+    ("Data Governance", (r"data governance", r"validation frameworks", r"data quality", r"data validation")),
+    ("Monitoring", (r"\bmonitoring\b", r"pipeline visibility", r"observability")),
+    ("System Design", (r"fault[- ]toleran\w*", r"high[- ]concurrency", r"highly available", r"high[- ]availability", r"distributed systems?", r"high[- ]throughput")),
+    ("Concurrent Programming", (r"asynchronous", r"\basync(?:io)?\b", r"concurren(?:t|cy) (?:programming|processing|execution)", r"multi-?thread\w*", r"multi-?process\w*", r"parallel (?:programming|processing|computing)", r"\bcelery\b")),
     ("SOA", (r"service-oriented", r"\bsoa\b")),
     ("Technical Support", (r"technical support", r"tier\s*[12]", r"systems administration")),
-    ("Vulnerability Remediation", (r"vulnerability remediation", r"vulnerability scans?", r"security remediations?")),
+    ("Vulnerability Remediation", (r"vulnerability remediation", r"vulnerability scan\w*", r"security remediations?", r"remediat\w* vulnerabilit\w*", r"\bnessus\b", r"\bacas\b", r"\bpoa&?ms?\b")),
     ("SOC", (r"security operations center", r"\bsoc\b")),
     ("Data Engineering", (r"data engineering",)),
     ("Threat Analysis", (r"threat landscape", r"threat actors", r"attack vectors")),
     ("Data Lineage", (r"data lineage", r"data management tools")),
     ("Cloud Engineering", (r"cloud-based solutions", r"secure enclave")),
     ("Regular Expressions", (r"regular expressions?", r"\bregex\b", r"\bregexp\b")),
-    ("ServiceNow Scripting", (r"business rules", r"client scripts?", r"script includes?", r"ui actions?")),
-    ("ServiceNow Administration", (r"\bacl\b", r"update sets?", r"acl permissions")),
+    ("ServiceNow Scripting", (r"business rules", r"client scripts?", r"script includes?", r"ui actions?", r"glide\w*", r"ui polic\w*")),
+    ("ServiceNow Administration", (r"\bacls?\b", r"update sets?", r"acl permissions")),
+    ("Threat Intelligence", (r"threat intelligence", r"\bcti\b")),
+    ("Accessibility", (r"accessibility", r"\bwcag\b", r"section 508", r"\baria\b")),
 ]
 _PRACTICE_NAMES = {name.lower(): name for name, _ in _PRACTICES}
 _ALIAS_TO_DISPLAY.update(_PRACTICE_NAMES)
@@ -150,6 +151,9 @@ def technical_skills(line: str) -> list[str]:
         found.append("LLM")
     if re.search(r"(?i)\bsplunk\b", line or "") and re.search(r"(?i)\belastic\b", line or "") and "elasticsearch" not in seen:
         found.append("Elasticsearch")
+    if re.search(r"(?<!\w)S3(?!\w)", line or "") and "s3" not in seen:
+        found.append("S3")
+        seen.add("s3")
     if re.search(r"\bNexus\b", line or "") and "nexus" not in seen:
         found.append("Nexus")
         seen.add("nexus")
@@ -207,7 +211,74 @@ def _skill_index(names: frozenset[str], text: str) -> frozenset[str]:
         _add(index, "Nexus")
     if _cicd_evidence(text):
         _add(index, "CI/CD")
+    for skill, pattern in _RESUME_ALIASES:
+        if pattern.search(text):
+            _add(index, skill)
     return frozenset(index)
+
+
+_RESUME_ALIASES = tuple(
+    (skill, re.compile(pattern, re.I))
+    for skill, pattern in (
+        ("S3", r"(?<!\w)S3(?!\w)"),
+        ("RHEL", r"red ?hat|centos|alma ?linux"),
+        ("Linux", r"\bubuntu\b|\bdebian\b|\bsuse\b"),
+        ("CloudFormation", r"cloud formation|\bcfn\b"),
+        ("Kafka", r"\bmsk\b|confluent"),
+        ("SharePoint", r"share point"),
+        ("ServiceNow", r"service now"),
+        ("Cisco", r"\bccna\b|\bccnp\b"),
+        ("GCP", r"google cloud"),
+        ("Oracle", r"\bpl/?sql\b"),
+        ("Hibernate", r"\bjpa\b"),
+        ("Jenkins", r"\bhudson\b"),
+        ("Kubernetes", r"\bk8s\b|\baks\b|\bgke\b"),
+        ("MITRE ATT&CK", r"att&ck|mitre attack"),
+        ("REST", r"\brestful\b|\brest ?apis?\b"),
+        ("GIS", r"geotiff|\besri\b|arcobjects|geopandas|geospatial|\bgdal\b|postgis|mapbox|leaflet"),
+        ("Bash", r"shell script\w*|shell programs?|unix shell|linux shell"),
+        ("Node.js", r"\bnode ?js\b"),
+        ("React", r"\breact\.?js\b"),
+        ("ETL", r"extract,? transform,? (?:and )?load|data pipelines?"),
+        ("Firewall", r"\bfirewalls?\b|palo alto|fortinet|fortigate|\basa\b"),
+        ("JavaScript", r"(?<![\w.])js(?![\w.])"),
+        ("Kubernetes", r"openshift|rancher|\bk3s\b|\brke2?\b"),
+        ("Git", r"bitbucket"),
+        ("CI/CD", r"github actions|gitlab ci|circleci|argo ?cd|azure pipelines"),
+        ("SIEM", r"qradar|arcsight|(?:azure|microsoft) sentinel|security information and event"),
+        ("LLM", r"\bgpt-?\d|chatgpt|copilot|generative ai|\bgenai\b|\brag\b"),
+        ("Cryptography", r"encrypt(?:ed|ion|ing)"),
+        ("Wireframing", r"prototyp\w*|\bfigma\b"),
+        ("ServiceNow Administration", r"servicenow admin\w*|role-based access"),
+        ("Digital Forensics", r"forensic\w*|encase|\bftk\b"),
+        ("Data Engineering", r"data engineer\w*|data pipelines?|data warehous\w*|\betl\b"),
+        ("Cloud Engineering", r"cloud (?:engineer\w*|infrastructure|architecture|environments?|platforms?|deployments?|native|solutions?|applications?|services?)|govcloud|\baws\b|amazon web services|\bazure\b|google cloud"),
+        ("Technical Support", r"systems? admin\w*|help ?desk|desktop support|it support|service desk|sysadmin"),
+        ("Systems Engineering", r"systems? engineer\w*"),
+        ("API Integration", r"\brestful\b|web services?|\bgraphql\b"),
+        ("Web Design", r"web develop\w*|front[- ]?end develop\w*|website develop\w*"),
+        ("Data Modeling", r"data models?|database design|schema design|entity[- ]relationship|\berd\b|relational databases?"),
+        ("Data Lineage", r"\blineage\b|data catalog\w*|data stewards?\w*|metadata management"),
+        ("Technical Writing", r"technical writ\w*|technical documentation|wrote (?:technical )?(?:documentation|sops?|procedures)"),
+        ("Hardware Configuration", r"rack(?:ed|ing)? and stack\w*|hardware (?:installation|setup|maintenance|troubleshooting)|installed (?:and configured )?(?:servers|hardware)"),
+        ("Storage Recovery", r"data recovery|disaster recovery|backup and recovery|backup and restore"),
+        ("Disk Partitioning", r"disk partition\w*|\blvm\b|logical volume"),
+        ("Threat Hunting", r"threat hunt\w*|correlation (?:rules?|searches)|detection engineering"),
+        ("Incident Response", r"incident (?:handling|management)|security incidents?|\bcsirt\b"),
+        ("Threat Analysis", r"threat analy\w*|threat intelligence|malware analysis|\bapt\b"),
+        ("User Research", r"user[- ]centered design|usability test\w*|user experience (?:research|design)|ux design"),
+        ("UI Components", r"component librar\w*|reusable (?:ui|react|angular|frontend|front-end)? ?components|design system"),
+        ("Color Theory", r"visual design|typography|graphic design"),
+        ("Grid Systems", r"grid (?:layout|system)s?|responsive (?:web )?design|flexbox"),
+        ("Vulnerability Remediation", r"vulnerabilit(?:y|ies) (?:management|assessment|mitigation|patching)|patch management|\bqualys\b|\btenable\b|\bcves?\b"),
+        ("Application Security", r"vulnerability (?:management|scan\w*|remediation)|security (?:controls|assessments?)|sonarqube|checkmarx|veracode|\bsnyk\b"),
+        ("Data Governance", r"data integrity|data profiling|data governance|great expectations|data stewardship"),
+        ("Concurrent Programming", r"concurrency|concurrent (?:tasks|requests|jobs|processes)|thread pools?|\bthreading\b"),
+        ("System Design", r"resilien(?:t|ce) (?:systems?|architectures?|services?|applications?)|distributed (?:computing|processing|architectures?)|failover"),
+        ("SPL", r"search processing language|splunk (?:queries|searches|dashboards|alerts)"),
+        ("Datacenter Operations", r"data ?cent(?:er|re)s?|server rooms?|colocation"),
+    )
+)
 
 
 def _cicd_evidence(text: str) -> bool:
@@ -370,18 +441,6 @@ def _required_tools(line: str, tools: list[str]) -> list[str]:
     return [tool for tool in tools if tool.lower() not in banned]
 
 
-def line_score(line: str, index: set[str]) -> float | None:
-    """Share of this line's technical skills the résumé has. None when the line names none."""
-    tools = _required_tools(line, technical_skills(line))
-    if not tools:
-        return None
-    if _alternatives(line):
-        return 1.0 if any(tool.lower() in index for tool in tools) else 0.0
-    groups = _skill_groups(line, tools)
-    hits = sum(1 for group in groups if any(tool.lower() in index for tool in group))
-    return hits / len(groups)
-
-
 def _tool_starts(line: str, tools: list[str]) -> list[tuple[int, str]]:
     spans: list[tuple[int, str]] = []
     for tool in tools:
@@ -413,9 +472,13 @@ def _example_region(line: str, example: re.Match[str]) -> tuple[int, int]:
         close = tail.find(")")
         end = example.end() + close if close >= 0 else len(line or "")
         return start, end
-    clause = re.search(r"(?i)\band\s+(integrating|implementing|configuring|providing)\b", tail)
+    clause = re.search(r"(?i)\band\s+(integrating|implementing|configuring|providing)\b|,\s*including\b", tail)
     end = example.end() + clause.start() if clause else len(line or "")
     return start, end
+
+
+# Labels that introduce a list of tools rather than name a skill of their own.
+_LABELS = {"threat intelligence", "monitoring", "siem", "api integration", "cloud engineering", "data engineering", "technical support"}
 
 
 def _line_groups(line: str) -> list[list[str]]:
@@ -428,6 +491,10 @@ def _line_groups(line: str) -> list[list[str]]:
         before = [tool for start, tool in _tool_starts(line, tools) if start < region_start or start >= region_end]
         after = [tool for start, tool in _tool_starts(line, tools) if region_start <= start < region_end]
         if before and after:
+            leading = [tool for start, tool in _tool_starts(line, tools) if start < region_start]
+            trailing = [tool for start, tool in _tool_starts(line, tools) if start >= region_end]
+            if all(tool.lower() in _LABELS for tool in leading):
+                return [after, *(_skill_groups(line, trailing) if trailing else [])]
             # "CI/CD pipelines (e.g., Jenkins)" requires CI/CD. Jenkins is only an example.
             return _skill_groups(line, before)
         if after and not before:
@@ -455,80 +522,3 @@ def _skill_only(line: str) -> bool:
 
 def _requirement_verbs(line: str) -> bool:
     return bool(re.search(r"(?i)\b(experience|proficiency|ability|knowledge|familiarity|proficient)\b", line or ""))
-
-
-def prepare_posting(lines: list[str]) -> list[tuple[str, list[list[str]] | None]]:
-    """Turn posting lines into the technical skill groups scored for every résumé."""
-    merged: list[str] = []
-    joined: list[bool] = []
-    for line in lines:
-        clean = (line or "").strip()
-        if not clean:
-            continue
-        continuation = (
-            ":" not in clean
-            and not _requirement_verbs(clean)
-            and not _skill_only(clean)
-        )
-        if merged and continuation and (":" in merged[-1] or joined[-1]):
-            merged[-1] = merged[-1] + " " + clean
-            joined[-1] = True
-        else:
-            merged.append(clean)
-            joined.append(False)
-    prepared: list[tuple[str, list[list[str]] | None]] = []
-    seen_groups: set[tuple[str, ...]] = set()
-    for clean, was_joined in zip(merged, joined):
-        groups = _line_groups(clean)
-        if not groups:
-            continue
-        fresh = []
-        for group in groups:
-            key = tuple(sorted(tool.lower() for tool in group))
-            if key in seen_groups:
-                continue
-            seen_groups.add(key)
-            fresh.append(group)
-        # A later line that only repeats an earlier skill adds no new requirement.
-        if fresh:
-            prepared.append((clean, fresh))
-    return prepared
-
-
-def coverage_prepared(index: set[str], prepared: list[tuple[str, list[list[str]] | None]]) -> dict:
-    """Score one résumé against posting groups prepared once."""
-    scored: list[tuple[str, float]] = []
-    for clean, fresh in prepared:
-        if not fresh:
-            continue
-        hits = sum(1 for group in fresh if any(tool.lower() in index for tool in group))
-        scored.append((clean, hits / len(fresh)))
-    if not scored:
-        return {"pct": None, "hit": 0, "total": 0, "matched": [], "missing": [], "skills": sorted(index)}
-    matched = [line for line, score in scored if score >= 1]
-    missing = [line for line, score in scored if score < 1]
-    return {
-        "pct": sum(score for _line, score in scored) / len(scored),
-        "hit": len(matched),
-        "total": len(scored),
-        "matched": matched,
-        "missing": missing,
-        "skills": sorted(index),
-    }
-
-
-def technical_coverage(
-    names: set[str],
-    lines: list[str],
-    text: str = "",
-    *,
-    index: set[str] | None = None,
-) -> dict:
-    """Average coverage of the posting's technical requirement lines."""
-    found = index if index is not None else skill_index(names, text)
-    return coverage_prepared(found, prepare_posting(lines))
-
-
-def covers_title_skills(index: set[str], title: str | None) -> bool:
-    needed = technical_skills(title or "")
-    return all(skill.lower() in index for skill in needed)

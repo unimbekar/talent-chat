@@ -77,7 +77,7 @@ function More({ total, open, toggle }: { total: number; open: boolean; toggle: (
 }
 
 function CandidatesBlock({ block, jobCode }: { block: Extract<Block, { type: "candidates" }>; jobCode?: string }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(block.rows.length <= 40);
   const rows = open ? block.rows : block.rows.slice(0, PREVIEW);
   return (
     <Shell
@@ -245,7 +245,7 @@ function SubmissionsBlock({ block }: { block: Extract<Block, { type: "submission
       ) : (
         <ul className="divide-y divide-line">
           {rows.map((row: SubmissionRow) => (
-            <li key={row.id} className="flex flex-wrap items-center gap-2 px-3 py-2">
+            <li key={row.id} className="flex flex-wrap items-center gap-2 px-3 py-3">
               <div className="min-w-0 flex-1">
                 <Link href={`/admin/submissions/${row.id}`} className="block truncate text-sm font-medium text-ink hover:text-pine hover:underline">
                   {row.candidate}
@@ -428,7 +428,7 @@ function ProfileBlock({ block }: { block: Extract<Block, { type: "profile" }> })
             (c.best_matching_jobs || []).length ? (
               <span className="flex flex-col gap-1">
                 {(c.best_matching_jobs || []).slice(0, 4).map((job: { code: string; title?: string | null; location?: string | null; mandatory_pct?: number | null }) => (
-                  <span key={job.code} className="flex flex-wrap items-center gap-2">
+                  <span key={job.code} className="flex flex-wrap items-center gap-2 py-1">
                     <Link href={`/admin/review?job=${job.code}&candidate=${c.id}`} className="font-mono text-pine hover:underline">
                       {job.code}
                       {job.mandatory_pct != null ? ` ${Math.round(job.mandatory_pct * 100)}%` : ""}
@@ -587,8 +587,67 @@ function DocumentsBlock({ block }: { block: Extract<Block, { type: "documents" }
   );
 }
 
+function moneyCell(kind: string, value: string): string {
+  if (kind !== "money" || !value) return value;
+  const amount = Number(value);
+  if (!Number.isFinite(amount)) return value;
+  return amount.toLocaleString(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 0 });
+}
+
+function CatalogueBlock({ block }: { block: Extract<Block, { type: "catalogue" }> }) {
+  const [open, setOpen] = useState(block.rows.length <= 40);
+  const columns = block.columns.filter((column) => ["name", "labor_category", "clearance", "current_employer", "desired_salary", "comments"].includes(column.key) || block.columns.length <= 8);
+  const shownColumns = columns.length ? columns : block.columns.slice(0, 6);
+  const rows = open ? block.rows : block.rows.slice(0, PREVIEW);
+  return (
+    <Shell
+      title={block.title}
+      total={block.total}
+      actions={
+        <Link href="/admin/catalogue" className="text-[11px] font-medium text-pine hover:underline">
+          Catalogue
+        </Link>
+      }
+    >
+      <div className="overflow-x-auto">
+        <table className="w-full text-left text-xs">
+          <thead className="bg-desk/40 text-ink/55">
+            <tr>
+              {shownColumns.map((column) => (
+                <th key={column.key} className="whitespace-nowrap px-3 py-2 font-medium">
+                  {column.label}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-line">
+            {rows.map((row) => (
+              <tr key={row.id}>
+                {shownColumns.map((column) => (
+                  <td key={column.key} className="max-w-[12rem] truncate px-3 py-2">
+                    {column.key === "name" && row.candidate_id ? (
+                      <Link href={`/admin/candidates/${row.candidate_id}`} className="font-medium text-pine hover:underline">
+                        {row.values.name || "Open profile"}
+                      </Link>
+                    ) : (
+                      moneyCell(column.kind, row.values[column.key] || "") || "—"
+                    )}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <More total={block.rows.length} open={open} toggle={() => setOpen((value) => !value)} />
+    </Shell>
+  );
+}
+
 export function ResultBlock({ block, jobCode }: { block: Block; jobCode?: string }) {
   switch (block.type) {
+    case "catalogue":
+      return <CatalogueBlock block={block} />;
     case "documents":
       return <DocumentsBlock block={block} />;
     case "candidates":

@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Download } from "lucide-react";
+import { Download, FolderOpen } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 
@@ -65,12 +66,20 @@ export default function BenefitsPage() {
           <h1 className="page-title">Benefits</h1>
           <p className="page-lead">{guide ? `${guide.company} · ${guide.season}` : "The benefits summary candidates can be shown."}</p>
         </div>
-        <Button asChild>
-          <a href="/api/admin/benefits/download">
-            <Download />
-            Download
-          </a>
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button asChild variant="outline">
+            <Link href="/admin/library">
+              <FolderOpen />
+              Open in library
+            </Link>
+          </Button>
+          <Button asChild>
+            <a href="/api/admin/benefits/download">
+              <Download />
+              Download
+            </a>
+          </Button>
+        </div>
       </div>
 
       {error && (

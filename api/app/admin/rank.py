@@ -5,7 +5,8 @@ from sqlalchemy.orm import Session
 
 from app.core.embed import Embedder, cosine
 from app.core.llm import LLMClient
-from app.core.score import MANDATORY_BAR, gate_mandatory, rank_pair, required_coverage, section_coverage
+from app.admin.match_judge import JobMatch, load_judgments, resume_for
+from app.core.score import MANDATORY_BAR, rank_pair, required_coverage
 from app.core.tokens import candidate_vector_text, chunk_text
 from app.models import Candidate, CandidateChunk, Job, Match
 
@@ -49,6 +50,8 @@ def rank_jobs(
     if not resume_quotes and candidate.redacted_text:
         resume_quotes = chunk_text(candidate.redacted_text)[:4]
     rows: list[Match] = []
+    resume = resume_for(candidate)
+    saved = load_judgments(session, candidate_id=candidate.id)
     for job in jobs:
         raw = cosine(
             list(candidate.embedding) if candidate.embedding is not None else None,
@@ -59,17 +62,7 @@ def rank_jobs(
         if not quotes and job.description_text:
             quotes = [part.strip() for part in job.description_text.split("\n\n") if part.strip()][:4]
         must_lines = _posting_lines(job, "must", list(job.must_have_skills or []))
-        nice_lines = _posting_lines(job, "nice", list(job.nice_to_have_skills or []))
-        mandatory = section_coverage(names, must_lines, candidate.redacted_text or "")
-        desired = section_coverage(names, nice_lines, candidate.redacted_text or "")
-        mandatory = gate_mandatory(
-            mandatory,
-            skills=names,
-            job_title=job.title,
-            filename=candidate.original_filename or "",
-            text=candidate.redacted_text or "",
-            titles=list(candidate.titles or []),
-        )
+        mandatory, desired, _missing = JobMatch(job).score(str(candidate.id), resume, saved)
         required = required_coverage(names, must_lines, required_skills or [])
         mandatory_pct = mandatory["pct"]
         meets_bar = mandatory_pct is not None and mandatory_pct >= MANDATORY_BAR and not required["missing"]

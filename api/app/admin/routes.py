@@ -1,6 +1,6 @@
 """Recruiter routes."""
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 import hashlib
 import logging
@@ -43,7 +43,7 @@ from app.admin.candidate_repository import by_hash, delete_candidate, get_candid
 from app.admin.find import canonical_skill, describe, describe_skill_search, find_candidates, search_by_skills
 from app.admin.folder_ingest import ingest_status, library_folder, preferred_name, scan_resumes, start_ingest
 from app.admin.rank import _posting_lines, embed_candidate, rank_jobs
-from app.core.score import MANDATORY_BAR, gate_mandatory, section_coverage
+from app.core.score import MANDATORY_BAR
 from app.config import get_settings
 from app.core.client_ip import client_ip
 from app.core.crawler import HttpFetcher, _embed_job, description_hash, run_crawl
@@ -52,6 +52,7 @@ from app.core.post_draft import DESK_SOURCE, candidate_posting, clean_code, draf
 from app.core.clearance import map_phrase
 from app.core.detail_parser import DetailParse
 from app.core.extract import ExtractError, extract_text
+from app.admin.search_text import fold, role_labels, stem, tokens
 from app.core.labor import categories_for_question, labor_categories
 from app.core.llm import LLMError
 from app.core.files import read_stored, store_original
@@ -85,6 +86,7 @@ class JobEdit(BaseModel):
     needs_review: bool | None = None
     must_have_quotes: list[str] | None = None
     nice_to_have_quotes: list[str] | None = None
+    proposal_deadline: date | None = None
 
 
 class AskIn(BaseModel):
@@ -404,6 +406,7 @@ def job_highlights(body: JobHighlightsIn, session: Session = Depends(require_des
         "top": top,
         "min_pct": minimum,
         "jobs": jobs,
+        "reading": sum(job.get("waiting", 0) for job in jobs),
     }
 
 
@@ -650,26 +653,21 @@ def job_candidates(code: str, session: Session = Depends(require_desk)):
     job = session.scalar(select(Job).where(Job.requisition_code == code))
     if job is None:
         raise HTTPException(status_code=404, detail="Job not found.")
-    must_lines = _posting_lines(job, "must", list(job.must_have_skills or []))
-    nice_lines = _posting_lines(job, "nice", list(job.nice_to_have_skills or []))
+    from app.admin.match_judge import JobMatch, holding, hurry, load_judgments, resume_for, waiting_for
+
+    prepared = JobMatch(job)
+    saved = load_judgments(session, job.id)
+    hold = holding()
+    waiting: list[tuple[float, str]] = []
     ranked: list[dict] = []
     for candidate in session.scalars(select(Candidate).order_by(Candidate.created_at.desc())).all():
         facts = resume_facts(candidate.redacted_text or "")
-        names = {item["name"] for item in facts["skills"]}
-        if not names:
-            names = {skill["name"] if isinstance(skill, dict) else str(skill) for skill in (candidate.skills or [])}
         display_name = _person_name(candidate, facts)
-        text = candidate.redacted_text or ""
-        mandatory = section_coverage(names, must_lines, text)
-        desired = section_coverage(names, nice_lines, text)
-        mandatory = gate_mandatory(
-            mandatory,
-            skills=names,
-            job_title=job.title,
-            filename=candidate.original_filename or "",
-            text=text,
-            titles=list(candidate.titles or []),
-        )
+        resume = resume_for(candidate)
+        mandatory, desired, _missing = prepared.score(str(candidate.id), resume, saved)
+        if hold and waiting_for(prepared, str(candidate.id), resume, mandatory):
+            waiting.append((mandatory["pct"], str(candidate.id)))
+            continue
         mandatory_pct = mandatory["pct"]
         ranked.append(
             {
@@ -682,6 +680,8 @@ def job_candidates(code: str, session: Session = Depends(require_desk)):
                 "mandatory_pct": mandatory_pct,
                 "mandatory_hit": mandatory["hit"],
                 "mandatory_total": mandatory["total"],
+                "mandatory_partly": mandatory["partly"],
+                "desired_partly": desired["partly"],
                 "desired_pct": desired["pct"],
                 "desired_hit": desired["hit"],
                 "desired_total": desired["total"],
@@ -699,11 +699,12 @@ def job_candidates(code: str, session: Session = Depends(require_desk)):
         ),
         reverse=True,
     )
-    ranked = [item for item in ranked if item["mandatory_pct"] is not None and item["mandatory_pct"] >= 0.5]
+    ranked = [item for item in ranked if item["mandatory_pct"] is not None and item["mandatory_pct"] > 0]
     from app.admin.tags import attach_candidate_tags
 
     attach_candidate_tags(session, ranked)
-    return {"candidates": ranked}
+    hurry([(cid, prepared.id) for _pct, cid in sorted(waiting, reverse=True)])
+    return {"candidates": ranked, "reading": len(waiting)}
 
 
 class CloseJobIn(BaseModel):
@@ -781,31 +782,21 @@ def delete_job(code: str, session: Session = Depends(admin_only("delete"))):
 
 
 def _review_one(job, candidate) -> dict:
+    from sqlalchemy.orm import object_session
+
+    from app.admin.match_judge import JobMatch, holding, match_pair, resume_for, waiting_for
     from app.core.experience import annotate
-    from app.core.labor import candidate_roles, role_conflict
-    from app.core.skills import tools_and_languages
+    from app.core.labor import candidate_roles
     from app.core.structure import resume_facts
 
     facts = resume_facts(candidate.redacted_text or "")
-    names = {item["name"] for item in facts["skills"]}
-    if not names:
-        names = {skill["name"] if isinstance(skill, dict) else str(skill) for skill in (candidate.skills or [])}
     text = candidate.redacted_text or ""
-    must_lines = _posting_lines(job, "must", list(job.must_have_skills or []))
-    nice_lines = _posting_lines(job, "nice", list(job.nice_to_have_skills or []))
-    mandatory = section_coverage(names, must_lines, text)
-    desired = section_coverage(names, nice_lines, text)
-    have = {name.lower() for name in names}
-    title_missing = [tool for tool in tools_and_languages(job.title or "") if tool.lower() not in have]
-    role_missing = role_conflict(candidate.original_filename or "", text, list(candidate.titles or []), job.title)
-    mandatory = gate_mandatory(
-        mandatory,
-        skills=names,
-        job_title=job.title,
-        filename=candidate.original_filename or "",
-        text=text,
-        titles=list(candidate.titles or []),
-    )
+    bound = object_session(job)
+    if bound is not None:
+        mandatory, desired, title_missing = match_pair(bound, job, candidate)
+    else:
+        mandatory, desired, title_missing = JobMatch(job).score(str(candidate.id), resume_for(candidate), {})
+    role_missing: list[str] = []
     by_line = {item["line"]: item for item in annotate(text, list(mandatory["matched"]) + list(desired["matched"]))}
     mandatory_pct = mandatory["pct"]
     payload = {
@@ -830,14 +821,20 @@ def _review_one(job, candidate) -> dict:
         "candidate_roles": candidate_roles(candidate.original_filename or "", text, list(candidate.titles or [])),
         "mandatory_matched": mandatory["matched"],
         "mandatory_missing": mandatory["missing"],
+        "mandatory_partial": mandatory["partial"],
+        "mandatory_partly": mandatory["partly"],
+        "mandatory_evidence": mandatory["evidence"],
+        "desired_partial": desired["partial"],
+        "desired_partly": desired["partly"],
+        "desired_evidence": desired["evidence"],
+        "reading": bound is not None
+        and holding()
+        and waiting_for(JobMatch(job), str(candidate.id), resume_for(candidate), mandatory),
         "desired_matched": desired["matched"],
         "desired_missing": desired["missing"],
         "mandatory_experience": [by_line[line] for line in mandatory["matched"] if line in by_line],
         "desired_experience": [by_line[line] for line in desired["matched"] if line in by_line],
     }
-    from sqlalchemy.orm import object_session
-
-    bound = object_session(job)
     if bound is not None:
         from app.admin.tags import with_candidate_tags, with_job_tags
 
@@ -955,6 +952,10 @@ def edit_job(
         job.polygraph_required = body.polygraph_required or None
     if body.needs_review is not None:
         job.needs_review = body.needs_review
+    if "proposal_deadline" in body.model_fields_set:
+        if body.proposal_deadline is not None and job.funding != "proposed":
+            raise HTTPException(status_code=400, detail="Only a proposal job has a deadline.")
+        job.proposal_deadline = body.proposal_deadline
     digest = None
     if body.description_text is not None:
         digest = _store_admin_description(job, redact_ssn(body.description_text))
@@ -1302,6 +1303,18 @@ def list_resumes(
             from app.admin.tags import candidate_name_match
 
             clauses.append(candidate_name_match(pattern))
+        for label in role_labels(term):
+            clauses.append(cast(Candidate.titles, String).ilike(f"%{label}%"))
+        folded = fold(term)
+        if folded and folded != term.lower():
+            folded_pattern = f"%{folded.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')}%"
+            clauses.append(Candidate.full_name.ilike(folded_pattern, escape="\\"))
+            clauses.append(cast(Candidate.titles, String).ilike(folded_pattern, escape="\\"))
+            clauses.append(Candidate.redacted_text.ilike(folded_pattern, escape="\\"))
+        stemmed = " ".join(stem(word) for word in tokens(term))
+        if stemmed and stemmed not in {term.lower(), folded}:
+            stem_pattern = f"%{stemmed.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')}%"
+            clauses.append(cast(Candidate.titles, String).ilike(stem_pattern, escape="\\"))
         stmt = stmt.where(or_(*clauses))
     if chosen:
         stmt = stmt.where(tag_filter(session, "candidate", [chosen]))
@@ -1667,6 +1680,7 @@ def _job_out(job: Job) -> dict:
         "program_tag": job.program_tag,
         "external_req": job.external_req,
         "funding": job.funding if job.funding in {"proposed", "funded"} else "funded",
+        "proposal_deadline": job.proposal_deadline.isoformat() if job.proposal_deadline else None,
         "needs_review": job.needs_review,
         "description_source": job.description_source,
         "description_text": job.description_text,
@@ -1756,25 +1770,25 @@ def _stored_coverage(session: Session, row: Match, job: Job | None, required_ski
         names = {item["name"] for item in resume_facts(text)["skills"]}
         if not names:
             names = {skill["name"] if isinstance(skill, dict) else str(skill) for skill in (candidate.skills or [])}
+    from app.admin.match_judge import JobMatch, holding, hurry, load_judgments, resume_for, waiting_for
+
     must_lines = [] if job is None else _posting_lines(job, "must", list(job.must_have_skills or []))
-    nice_lines = [] if job is None else _posting_lines(job, "nice", list(job.nice_to_have_skills or []))
-    mandatory = section_coverage(names, must_lines, text)
-    desired = section_coverage(names, nice_lines, text)
+    empty = {"pct": None, "hit": 0, "total": 0, "matched": [], "missing": []}
+    mandatory, desired = empty, empty
     if job is not None and candidate is not None:
-        mandatory = gate_mandatory(
-            mandatory,
-            skills=names,
-            job_title=job.title,
-            filename=candidate.original_filename or "",
-            text=text,
-            titles=list(candidate.titles or []),
-        )
+        prepared = JobMatch(job)
+        resume = resume_for(candidate)
+        mandatory, desired, _missing = prepared.score(str(candidate.id), resume, load_judgments(session, job.id, candidate.id))
+        if holding() and waiting_for(prepared, str(candidate.id), resume, mandatory):
+            hurry([(str(candidate.id), prepared.id)])
     required = required_coverage(names, must_lines, required_skills)
     mandatory_pct = mandatory["pct"]
     return {
         "mandatory_pct": mandatory_pct,
         "mandatory_hit": mandatory["hit"],
         "mandatory_total": mandatory["total"],
+        "mandatory_partly": mandatory.get("partly", 0),
+        "desired_partly": desired.get("partly", 0),
         "desired_pct": desired["pct"],
         "desired_hit": desired["hit"],
         "desired_total": desired["total"],

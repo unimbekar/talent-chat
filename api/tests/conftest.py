@@ -12,6 +12,7 @@ for _name in ("DATABASE_URL", "DATABASE_PUBLIC_URL", "DATABASE_MIGRATE_URL"):
         raise SystemExit(f"{_name} must name a *_test database for the test suite, not {os.environ[_name].rsplit('/', 1)[-1]}")
 os.environ.setdefault("CRAWL_ON_START", "false")
 os.environ.setdefault("WARM_RESUME_CACHE", "false")
+os.environ.setdefault("MATCH_JUDGE", "false")
 os.environ.setdefault("SESSION_SECRET", "test-session-secret")
 os.environ.setdefault("FILE_DIR", "/tmp/talent-chat-test-uploads")
 os.environ["ADMIN_PASSWORD_HASH"] = ""
@@ -55,7 +56,7 @@ def db(_database):
     session = admin_session()
     session.execute(
         text(
-            "TRUNCATE knowledge_chunks, knowledge_documents, job_applications, submission_comments, candidate_comments, resume_updates, submission_events, submissions, "
+            "TRUNCATE catalogue_rows, catalogue_skips, catalogue_columns, library_documents, library_folders, library_seeds, knowledge_chunks, knowledge_documents, job_applications, submission_comments, candidate_comments, resume_updates, submission_events, submissions, "
             "matches, candidate_chunks, job_chunks, job_tags, candidate_tags, candidates, linkedin_leads, jobs, removed_jobs, desk_tags, "
             "audit_log, admin_sessions, desk_users, login_attempts, push_subscriptions, admin_password, site_visits, site_visitors RESTART IDENTITY CASCADE"
         )

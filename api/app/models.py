@@ -30,6 +30,7 @@ class Job(Base):
     program_tag: Mapped[str | None] = mapped_column(Text)
     external_req: Mapped[str | None] = mapped_column(Text)
     funding: Mapped[str] = mapped_column(Text, default="funded", server_default="funded")
+    proposal_deadline: Mapped[date | None] = mapped_column(Date)
     status: Mapped[str] = mapped_column(Text, default="open", index=True)
     close_note: Mapped[str | None] = mapped_column(Text)
     closed_manually: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
@@ -153,6 +154,20 @@ class Match(Base):
     job_quotes: Mapped[list] = mapped_column(JSONB, default=list, server_default="[]")
     resume_quotes: Mapped[list] = mapped_column(JSONB, default=list, server_default="[]")
     explanation: Mapped[str | None] = mapped_column(Text)
+
+
+class MatchJudgment(Base):
+    """The model's rating of each technical requirement for one résumé and job."""
+
+    __tablename__ = "match_judgments"
+
+    candidate_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("candidates.id", ondelete="CASCADE"), primary_key=True
+    )
+    job_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), primary_key=True, index=True)
+    stamp: Mapped[str] = mapped_column(Text)
+    ratings: Mapped[list] = mapped_column(JSONB, default=list, server_default="[]")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class Submission(Base):
@@ -389,6 +404,80 @@ class LoginAttempt(Base):
     ip: Mapped[str] = mapped_column(Text, index=True)
     failed_count: Mapped[int] = mapped_column(Integer, default=0)
     locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class CatalogueColumn(Base):
+    """One column on the admin candidate catalogue."""
+
+    __tablename__ = "catalogue_columns"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    key: Mapped[str] = mapped_column(Text, unique=True)
+    label: Mapped[str] = mapped_column(Text)
+    kind: Mapped[str] = mapped_column(Text, default="text", server_default="text")
+    default_value: Mapped[str] = mapped_column(Text, default="", server_default="")
+    builtin: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    position: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class CatalogueRow(Base):
+    """One person on the admin candidate catalogue."""
+
+    __tablename__ = "catalogue_rows"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    candidate_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("candidates.id", ondelete="SET NULL"), unique=True)
+    values: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class CatalogueSkip(Base):
+    """A résumé the admin removed from the catalogue. Sync does not add it back."""
+
+    __tablename__ = "catalogue_skips"
+
+    candidate_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("candidates.id", ondelete="CASCADE"), primary_key=True)
+
+
+class LibraryFolder(Base):
+    """A folder in the desk document library."""
+
+    __tablename__ = "library_folders"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    parent_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("library_folders.id"), index=True)
+    name: Mapped[str] = mapped_column(Text)
+    created_by: Mapped[str] = mapped_column(Text, default="", server_default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class LibraryDocument(Base):
+    """A file stored in the desk document library."""
+
+    __tablename__ = "library_documents"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    folder_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("library_folders.id"), index=True)
+    title: Mapped[str] = mapped_column(Text)
+    filename: Mapped[str] = mapped_column(Text)
+    content_type: Mapped[str] = mapped_column(Text)
+    size_bytes: Mapped[int] = mapped_column(Integer)
+    stored_name: Mapped[str] = mapped_column(Text)
+    uploaded_by: Mapped[str] = mapped_column(Text, default="", server_default="")
+    example_key: Mapped[str | None] = mapped_column(Text, unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class LibrarySeed(Base):
+    """An example document that was placed in the library once. Deleting it does not bring it back."""
+
+    __tablename__ = "library_seeds"
+
+    key: Mapped[str] = mapped_column(Text, primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class KnowledgeDocument(Base):

@@ -115,7 +115,7 @@ def test_public_jobs_hide_internal_ids_and_candidate_fields(db):
         listed = client.get("/public/jobs")
         assert listed.status_code == 200, listed.text
         row = listed.json()["jobs"][0]
-        assert set(row) <= {"requisition_code", "title", "location", "blurb"}
+        assert set(row) <= {"requisition_code", "title", "location", "blurb", "funding", "proposal_deadline"}
         assert "STAR" not in listed.text
         assert "Casey Nguyen" not in listed.text
         assert "casey@example.com" not in listed.text

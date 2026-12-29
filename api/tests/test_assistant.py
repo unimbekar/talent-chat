@@ -267,6 +267,7 @@ def test_every_tool_runs_against_the_desk(db):
         "desk_stats": {},
         "report": {"start_date": "2020-01-01", "end_date": "2020-12-31", "salary_above": 100000},
         "company_documents": {"question": "What is the 401k match?"},
+        "candidate_catalogue": {"query": "Alex"},
     }
     assert set(args) == {tool.name for tool in TOOLS}
     for tool in TOOLS:

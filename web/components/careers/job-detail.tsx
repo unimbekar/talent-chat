@@ -5,11 +5,14 @@ import { ExternalLink, MapPin, MessageCircle, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { postingBlocks } from "@/lib/posting";
+import { roleStatus } from "@/lib/role-status";
 
 type Posting = {
   requisition_code: string;
   title: string | null;
   location: string | null;
+  funding?: string | null;
+  proposal_deadline?: string | null;
   paragraphs: string[];
   description_note: string | null;
   source_url: string | null;
@@ -95,6 +98,7 @@ export function JobDetailDialog({
                   <MapPin className="size-3.5" /> {posting.location}
                 </span>
               )}
+              {posting && <span>{roleStatus(posting)}</span>}
             </p>
           </div>
           <button ref={closeButton} type="button" onClick={onClose} className="rounded-lg p-1 text-white/50 hover:bg-white/10" aria-label="Close">

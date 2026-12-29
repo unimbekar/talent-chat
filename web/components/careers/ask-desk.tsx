@@ -6,11 +6,14 @@ import { ArrowUp, BookOpen, Briefcase, ChevronDown, FileText, MapPin, Sparkles, 
 import { BrandMark, useBrand } from "@/components/brand";
 import { AnswerText, SectionBody, type KbSource } from "@/components/knowledge/section-view";
 import { Button } from "@/components/ui/button";
+import { roleStatus } from "@/lib/role-status";
 
 type JobCard = {
   requisition_code: string;
   title: string | null;
   location: string | null;
+  funding?: string | null;
+  proposal_deadline?: string | null;
   quote: string;
   closed?: boolean;
 };
@@ -296,6 +299,7 @@ function Answer({
                 <MapPin className="size-3" /> {job.location}
               </span>
             )}
+            <span>{roleStatus(job)}</span>
           </p>
           {job.quote && <p className="desk-muted mt-2 line-clamp-4 text-xs leading-5">{job.quote}</p>}
           <div className="mt-2 flex items-center gap-4 text-sm">

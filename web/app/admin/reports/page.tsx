@@ -269,7 +269,7 @@ export default function ReportsPage() {
             ) : (
               <ul className="divide-y divide-line">
                 {(tag ? outcomeRows : report.outcomes.rows).map((row, index) => (
-                  <li key={`${row.submission_id}-${index}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">
+                  <li key={`${row.submission_id}-${index}`} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3 text-sm">
                     <span className="min-w-0 flex-1">
                       <Link href={`/admin/candidates/${row.candidate.id}`} className="font-medium underline-offset-2 hover:underline">
                         {row.candidate.full_name}
@@ -476,7 +476,7 @@ function Submissions({
     <>
       <ul className="divide-y divide-line">
         {rows.map((row) => (
-          <li key={row.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">
+          <li key={row.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3 text-sm">
             <span className="min-w-0 flex-1">
               <Link href={`/admin/submissions/${row.id}`} className="font-medium underline-offset-2 hover:underline">
                 {row.candidate.full_name}

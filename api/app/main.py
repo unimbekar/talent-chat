@@ -13,6 +13,8 @@ from app.admin.assistant.routes import router as assistant_router
 from app.admin.chat_routes import router as chat_router
 from app.admin.benefits_routes import public_router as public_benefits_router
 from app.admin.benefits_routes import router as benefits_router
+from app.admin.catalogue import router as catalogue_router
+from app.admin.library import router as library_router
 from app.admin.pipeline import router as pipeline_router
 from app.admin.push_routes import router as push_router
 from app.admin.reports import router as reports_router
@@ -162,6 +164,10 @@ async def lifespan(app: FastAPI):
     threading.Thread(target=_rechunk_knowledge, args=(app.state.embedder,), name="knowledge-sections", daemon=True).start()
     if settings.warm_resume_cache:
         threading.Thread(target=_warm_resume_cache, name="warm-resume-cache", daemon=True).start()
+    if settings.match_judge:
+        from app.admin.match_judge import start as start_match_judge
+
+        start_match_judge(lambda: app.state.llm, admin_session)
     task = None
     if settings.crawl_on_start:
         task = asyncio.create_task(_crawl_loop())
@@ -185,6 +191,8 @@ def create_app() -> FastAPI:
     app.include_router(chat_router)
     app.include_router(knowledge_router)
     app.include_router(benefits_router)
+    app.include_router(library_router)
+    app.include_router(catalogue_router)
     app.include_router(public_benefits_router)
     app.include_router(visits_router)
     app.include_router(visitors_router)

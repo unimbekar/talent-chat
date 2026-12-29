@@ -43,6 +43,13 @@ type Review = {
   candidate_roles: string[];
   mandatory_matched: string[];
   mandatory_missing: string[];
+  mandatory_partial?: string[];
+  mandatory_evidence?: Record<string, string>;
+  mandatory_partly?: number;
+  desired_partial?: string[];
+  desired_partly?: number;
+  desired_evidence?: Record<string, string>;
+  reading?: boolean;
   desired_matched: string[];
   desired_missing: string[];
   mandatory_experience?: Experience[];
@@ -154,7 +161,7 @@ function ReviewPage() {
       setOutcome(null);
       return;
     }
-    const cacheKey = `talent-review-v2:${job}:${reviewedKey}`;
+    const cacheKey = `talent-review-v3:${job}:${reviewedKey}`;
     const saved = readCache<Outcome>(cacheKey);
     setOutcome(saved);
     setLoading(true);
@@ -190,6 +197,37 @@ function ReviewPage() {
       cancelled = true;
     };
   }, [job, reviewedKey, runCount, router]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    const pending = (outcome?.reviews || []).filter((review) => review.reading);
+    if (!job || loading || pending.length === 0) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      Promise.all(
+        pending.map(async (review) => {
+          const response = await fetch(`/api/admin/review?${new URLSearchParams({ code: job, candidate_id: review.candidate.id })}`);
+          return response.ok ? ((await response.json()) as Review) : review;
+        }),
+      )
+        .then((fresh) => {
+          if (cancelled) return;
+          const byId = new Map(fresh.map((review) => [review.candidate.id, review]));
+          setOutcome((current) => {
+            if (!current) return current;
+            const next = { ...current, reviews: current.reviews.map((review) => byId.get(review.candidate.id) || review) };
+            writeCache(`talent-review-v3:${job}:${reviewedKey}`, next);
+            return next;
+          });
+        })
+        .catch(() => {
+          if (!cancelled) setOutcome((current) => (current ? { ...current } : current));
+        });
+    }, 5000);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [outcome, job, reviewedKey, loading]);
 
   function toggle(item: CandidateOption) {
     setPicked((current) =>
@@ -547,8 +585,29 @@ function ReviewRow({
             >
               Update résumé
             </Link>
-            <ComposeMail
+            <CopyMissingRequirements
               className="text-xs font-medium text-pine hover:underline"
+              job={review.job}
+              gaps={{
+                mandatory: review.mandatory_missing,
+                desired: review.desired_missing,
+                title: review.title_missing,
+              }}
+            />
+            {canDownload(review.candidate) && (
+              <a
+                href={resumeFileUrl(review.candidate.id, true)}
+                title={review.candidate.original_filename || "Download résumé"}
+                className="inline-flex items-center gap-1 text-xs font-medium text-pine hover:underline"
+              >
+                <Download className="size-3.5" /> Download résumé
+              </a>
+            )}
+            {review.meets_bar && <span className="rounded-full bg-pine/10 px-2 py-0.5 text-xs font-medium text-pine">Strong match</span>}
+            {review.reading && <span className="rounded-full bg-desk px-2 py-0.5 text-xs font-medium text-ink/70">Still reading</span>}
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <ComposeMail
               person={{
                 id: review.candidate.id,
                 full_name: review.candidate.full_name,
@@ -564,17 +623,7 @@ function ReviewRow({
                 title: review.title_missing,
               }}
             />
-            <CopyMissingRequirements
-              className="text-xs font-medium text-pine hover:underline"
-              job={review.job}
-              gaps={{
-                mandatory: review.mandatory_missing,
-                desired: review.desired_missing,
-                title: review.title_missing,
-              }}
-            />
             <ComposeManagerMail
-              className="text-xs font-medium text-pine hover:underline"
               person={{ id: review.candidate.id, full_name: review.candidate.full_name, location: review.candidate.location }}
               job={review.job}
               fit={{
@@ -582,16 +631,6 @@ function ReviewRow({
                 desired: coveredSkills(review.desired_matched, review.desired_experience),
               }}
             />
-            {canDownload(review.candidate) && (
-              <a
-                href={resumeFileUrl(review.candidate.id, true)}
-                title={review.candidate.original_filename || "Download résumé"}
-                className="inline-flex items-center gap-1 text-xs font-medium text-pine hover:underline"
-              >
-                <Download className="size-3.5" /> Download résumé
-              </a>
-            )}
-            {review.meets_bar && <span className="rounded-full bg-pine/10 px-2 py-0.5 text-xs font-medium text-pine">Strong match</span>}
           </div>
           <p className="truncate text-xs text-ink/70">
             {shown(review.candidate.email)} · {shown(review.candidate.location)}
@@ -628,8 +667,15 @@ function ReviewRow({
           )}
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <ScorePill label="Mandatory" percent={review.mandatory_pct} hit={review.mandatory_hit} total={review.mandatory_total} strong={review.meets_bar} />
-          <ScorePill label="Desired" percent={review.desired_pct} hit={review.desired_hit} total={review.desired_total} strong={false} />
+          <ScorePill
+            label="Mandatory"
+            percent={review.mandatory_pct}
+            hit={review.mandatory_hit}
+            partly={review.mandatory_partly}
+            total={review.mandatory_total}
+            strong={review.meets_bar}
+          />
+          <ScorePill label="Desired" percent={review.desired_pct} hit={review.desired_hit} partly={review.desired_partly} total={review.desired_total} strong={false} />
           <Button type="button" variant="ghost" size="sm" onClick={onToggle} aria-expanded={open}>
             {open ? "Hide details" : "Details"}
           </Button>
@@ -647,6 +693,9 @@ function ReviewRow({
               }}
             />
           </div>
+          {review.reading && (
+            <p className="mb-2 text-sm text-ink/70">The local model is still reading this résumé. The score updates here when it finishes.</p>
+          )}
           {review.title_missing.length > 0 && <p className="text-sm">The job title asks for {review.title_missing.join(", ")}, which is not on this résumé.</p>}
           {(review.role_missing || []).length > 0 && (
             <p className="mt-2 text-sm">
@@ -655,17 +704,32 @@ function ReviewRow({
             </p>
           )}
           <div className="mt-3 grid gap-4 sm:grid-cols-2">
-            <LineList title="Missing mandatory" lines={review.mandatory_missing} empty="No mandatory lines are missing." />
-            <LineList title="Covered mandatory" lines={review.mandatory_matched} experience={review.mandatory_experience} empty="No mandatory lines are covered." />
             <LineList
-              title="Missing desired"
+              title={review.mandatory_partial?.length ? "Missing or partly covered mandatory" : "Missing mandatory"}
+              lines={review.mandatory_missing}
+              partial={review.mandatory_partial}
+              evidence={review.mandatory_evidence}
+              empty="No mandatory lines are missing."
+            />
+            <LineList
+              title="Covered mandatory"
+              lines={review.mandatory_matched}
+              experience={review.mandatory_experience}
+              evidence={review.mandatory_evidence}
+              empty="No mandatory lines are covered."
+            />
+            <LineList
+              title={review.desired_partial?.length ? "Missing or partly covered desired" : "Missing desired"}
               lines={review.desired_missing}
+              partial={review.desired_partial}
+              evidence={review.desired_evidence}
               empty={review.desired_total === 0 ? "This posting has no desired skills." : "No desired lines are missing."}
             />
             <LineList
               title="Covered desired"
               lines={review.desired_matched}
               experience={review.desired_experience}
+              evidence={review.desired_evidence}
               empty={review.desired_total === 0 ? "This posting has no desired skills." : "No desired lines are covered."}
             />
           </div>
@@ -675,12 +739,27 @@ function ReviewRow({
   );
 }
 
-function ScorePill({ label, percent, hit, total, strong }: { label: string; percent: number | null; hit: number; total: number; strong: boolean }) {
+function ScorePill({
+  label,
+  percent,
+  hit,
+  partly = 0,
+  total,
+  strong,
+}: {
+  label: string;
+  percent: number | null;
+  hit: number;
+  partly?: number;
+  total: number;
+  strong: boolean;
+}) {
+  const summary = total === 0 ? "none on file" : partly ? `${hit} of ${total} covered, ${partly} partly` : `${hit} of ${total} lines`;
   return (
-    <div className="w-28 rounded-lg bg-desk px-3 py-1.5" title={total === 0 ? `No ${label.toLowerCase()} skills on file` : `${hit} of ${total} lines`}>
+    <div className="w-32 rounded-lg bg-desk px-3 py-1.5" title={total === 0 ? `No ${label.toLowerCase()} skills on file` : summary}>
       <p className="text-[10px] font-medium uppercase tracking-wide text-ink/50">{label}</p>
       <p className={`font-serif text-xl leading-tight ${strong ? "text-pine" : "text-ink"}`}>{percent == null ? "—" : `${Math.round(percent * 100)}%`}</p>
-      <p className="text-[10px] text-ink/60">{total === 0 ? "none on file" : `${hit} of ${total} lines`}</p>
+      <p className="text-[10px] text-ink/60">{summary}</p>
     </div>
   );
 }
@@ -713,8 +792,23 @@ function ExperienceChips({ items }: { items: Experience[] }) {
   );
 }
 
-function LineList({ title, lines, experience, empty }: { title: string; lines: string[]; experience?: Experience[]; empty: string }) {
+function LineList({
+  title,
+  lines,
+  experience,
+  partial,
+  evidence,
+  empty,
+}: {
+  title: string;
+  lines: string[];
+  experience?: Experience[];
+  partial?: string[];
+  evidence?: Record<string, string>;
+  empty: string;
+}) {
   const byLine = new Map((experience || []).map((item) => [item.line, item]));
+  const partly = new Set(partial || []);
   return (
     <div>
       <h3 className="text-sm font-medium">{title}</h3>
@@ -727,6 +821,9 @@ function LineList({ title, lines, experience, empty }: { title: string; lines: s
             return (
               <li key={line}>
                 <span>{line}</span>
+                {partly.has(line) && (
+                  <span className="ml-2 inline-flex rounded-full bg-desk px-2 py-0.5 align-middle text-xs font-medium text-ink/70">Partly covered</span>
+                )}
                 {item && (
                   <span
                     title={item.detail}
@@ -737,6 +834,7 @@ function LineList({ title, lines, experience, empty }: { title: string; lines: s
                     {item.label}
                   </span>
                 )}
+                {evidence?.[line] && <span className="block text-xs text-ink/60">On the résumé: {evidence[line]}</span>}
               </li>
             );
           })}

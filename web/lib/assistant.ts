@@ -77,6 +77,13 @@ export type Block =
       type: "documents";
       title: string;
       rows: { document: string; section: string | null; audience: "public" | "internal"; blocks: KbBlock[] }[];
+    }
+  | {
+      type: "catalogue";
+      title: string;
+      total: number;
+      columns: { key: string; label: string; kind: string }[];
+      rows: { id: string; candidate_id: string | null; values: Record<string, string> }[];
     };
 
 export type UserMessage = { role: "user"; content: string };
@@ -106,6 +113,7 @@ const LABELS: Record<string, string> = {
   dashboard: "Dashboard",
   jobs: "Jobs",
   candidates: "Candidates",
+  catalogue: "Catalogue",
   pipeline: "Pipeline",
   reports: "Reports",
   find: "Find candidates",

@@ -22,6 +22,7 @@ from sqlalchemy import String, cast, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.admin.access import is_admin
+from app.admin.catalogue import query_catalogue
 from app.admin.find import FindResult, ground_filters, run_filters
 from app.admin.tags import accepted_tags, ids_with_tags, stamp_submission_cards, tags_for, with_candidate_tags, with_job_tags
 from app.admin.pipeline import STAGE_BY_KEY, STAGES, _card, _detail, counts_by_stage, list_submissions
@@ -353,6 +354,7 @@ def find_candidates(ctx: ToolContext, args: dict) -> ToolResult:
     data = {
         "total": len(rows),
         "capped_at": 200 if len(rows) >= 200 else None,
+        "names": [row["name"] for row in rows],
         "filters_applied": {
             "skills": filters.skills,
             "roles": filters.categories,
@@ -513,7 +515,8 @@ def job_details(ctx: ToolContext, args: dict) -> ToolResult:
 def job_candidates(ctx: ToolContext, args: dict) -> ToolResult:
     job = _job(ctx.session, _str(args, "code"))
     limit = _int(args, "limit", 10, 1, 50)
-    ranked = _job_candidates(job.requisition_code, ctx.session)["candidates"]
+    found = _job_candidates(job.requisition_code, ctx.session)
+    ranked = found["candidates"]
     if _bool(args, "meets_bar_only"):
         ranked = [item for item in ranked if item["meets_bar"]]
     rows = [
@@ -537,6 +540,7 @@ def job_candidates(ctx: ToolContext, args: dict) -> ToolResult:
             "title": job.title,
             "location": job.location,
             "total_ranked": len(rows),
+            **({"still_reading": found["reading"]} if found.get("reading") else {}),
             "meets_bar": meets,
             "candidates": rows[:limit],
         },
@@ -574,6 +578,7 @@ def check_fit(ctx: ToolContext, args: dict) -> ToolResult:
         "meets_bar": review["meets_bar"],
         "mandatory_matched": review["mandatory_matched"],
         "mandatory_missing": review["mandatory_missing"],
+        "mandatory_partly_covered": review.get("mandatory_partial") or [],
         "desired_matched": review["desired_matched"],
         "desired_missing": review["desired_missing"],
         "title_tools_missing": review["title_missing"],
@@ -794,6 +799,58 @@ def report(ctx: ToolContext, args: dict) -> ToolResult:
     )
 
 
+def candidate_catalogue(ctx: ToolContext, args: dict) -> ToolResult:
+    if not is_admin(ctx.session):
+        raise ToolError("Only an admin can read the candidate catalogue.")
+    query = _str(args, "query")
+    labor = _str(args, "labor_category")
+    clearance = _str(args, "clearance")
+    min_salary = args.get("min_salary")
+    max_salary = args.get("max_salary")
+    try:
+        min_salary = int(min_salary) if min_salary not in (None, "") else None
+        max_salary = int(max_salary) if max_salary not in (None, "") else None
+    except (TypeError, ValueError) as exc:
+        raise ToolError("Salary filters need a whole number.") from exc
+    if not labor and query:
+        from app.admin.search_text import leftover_tokens, role_labels
+
+        if role_labels(query) and not leftover_tokens(query):
+            labor = query
+            query = ""
+    found = query_catalogue(
+        ctx.session,
+        q=query,
+        labor_category=labor,
+        clearance=clearance,
+        min_salary=min_salary,
+        max_salary=max_salary,
+        limit=BLOCK_ROWS,
+    )
+    preview_keys = ("name", "labor_category", "clearance", "current_employer", "current_salary", "desired_salary", "comments")
+    model_rows = []
+    for row in found["rows"][:MODEL_ROWS]:
+        values = row["values"]
+        model_rows.append({key: values.get(key, "") for key in preview_keys if values.get(key)})
+        extras = {key: value for key, value in values.items() if key not in preview_keys and value}
+        if extras:
+            model_rows[-1]["other"] = extras
+    title = "Candidate catalogue"
+    if query:
+        title = f"Catalogue · {query}"
+    return ToolResult(
+        data={"total": found["total"], "names": [row["values"].get("name") for row in found["rows"]], "rows": model_rows},
+        summary=f"{found['total']} catalogue row{'s' if found['total'] != 1 else ''}",
+        block={
+            "type": "catalogue",
+            "title": title,
+            "total": found["total"],
+            "columns": found["columns"],
+            "rows": found["rows"],
+        },
+    )
+
+
 def company_documents(ctx: ToolContext, args: dict) -> ToolResult:
     """Search the knowledge base, both the careers documents and the internal ones."""
     from app.knowledge.graph import blocks, readable
@@ -979,6 +1036,24 @@ TOOLS: list[Tool] = [
         },
         report,
         "Building report",
+    ),
+    Tool(
+        "candidate_catalogue",
+        "Search the admin candidate catalogue: name, address, contact, labor category, clearance, current employer, "
+        "current and desired salary, comments, and any custom columns. Use for catalogue questions, salary on the sheet, "
+        "who is working where, or comments. Admin only.",
+        {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Words to find in any catalogue cell, such as a name, employer, or comment."},
+                "labor_category": {"type": "string"},
+                "clearance": {"type": "string"},
+                "min_salary": {"type": "integer", "description": "Lowest current or desired salary in dollars."},
+                "max_salary": {"type": "integer", "description": "Highest current or desired salary in dollars."},
+            },
+        },
+        candidate_catalogue,
+        "Reading catalogue",
     ),
     Tool(
         "company_documents",

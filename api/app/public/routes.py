@@ -114,6 +114,15 @@ def _public_search_text(job: Job) -> str:
     return _hide_ids(_public_posting(job))
 
 
+def _public_role(job: Job) -> dict:
+    """Whether the role is funded or for a proposal, and the proposal deadline when one is set."""
+    proposed = job.funding == "proposed"
+    return {
+        "funding": "proposed" if proposed else "funded",
+        "proposal_deadline": job.proposal_deadline.isoformat() if proposed and job.proposal_deadline else None,
+    }
+
+
 def _job_matches(job: Job, terms: list[str]) -> bool:
     if not terms:
         return True
@@ -143,6 +152,7 @@ def list_jobs(q: str = Query("", max_length=200)):
                     "requisition_code": job.requisition_code,
                     "title": job.title,
                     "location": job.location,
+                    **_public_role(job),
                     "blurb": _public_blurb(
                         "\n".join(part for part in _posting_paragraphs(job) if len(part) > 60) or _public_posting(job)
                     ),
@@ -172,6 +182,7 @@ def job_detail(requisition_code: str):
             "requisition_code": job.requisition_code,
             "title": job.title,
             "location": job.location,
+            **_public_role(job),
             "paragraphs": paragraphs,
             "description_note": None if paragraphs else "Full description not on file.",
             "source_url": job.source_url,
@@ -568,6 +579,7 @@ def _card(hit, closed: bool = False) -> dict:
         "requisition_code": job.requisition_code,
         "title": job.title,
         "location": job.location,
+        **_public_role(job),
         "matched_skills": hit.matched_skills,
         "confidence": "low" if not on_file else "standard",
         "description_on_file": on_file,

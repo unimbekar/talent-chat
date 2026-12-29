@@ -23,6 +23,8 @@ CAPABILITIES = {
     "edit_jobs": "edit, close, reopen, or recrawl jobs",
     "bulk_ingest": "run a folder or cloud import",
     "knowledge_edit": "add, edit, or remove company documents",
+    "library_edit": "move or replace library files",
+    "catalogue": "open the candidate catalogue",
     "export": "export reports",
     "team": "manage desk accounts",
     "visitors": "see careers-site visitor numbers",

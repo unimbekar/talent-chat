@@ -86,7 +86,8 @@ def test_open_jobs_hide_clearance_lines_and_closed_postings(db):
         row = response.json()["jobs"][0]
         assert "email" not in row
         assert "external_req" not in row
-        assert "funding" not in row
+        assert row["funding"] == "funded"
+        assert row["proposal_deadline"] is None
         assert "source_line" not in row
         assert "STAR" not in response.text
     finally:
@@ -116,7 +117,8 @@ def test_job_detail_shows_the_careers_posting_and_not_the_internal_description(d
         ]
         assert "Internal" not in response.text
         assert "external_req" not in body
-        assert "funding" not in body
+        assert body["funding"] == "funded"
+        assert body["proposal_deadline"] is None
         assert "MOON" not in response.text
         assert body["description_note"] is None
 
